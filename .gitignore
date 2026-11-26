@@ -145,3 +145,10 @@ test-results/
 
 ### Scratch (geçici dosyalar) ###
 scratch/
+
+### Akademik çalışma çıktıları (sunucudan alınan veriler) ###
+akademik/veriler/*
+!akademik/veriler/.gitkeep
+
+# graphify knowledge graph output
+graphify-out/

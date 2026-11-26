@@ -1,0 +1,5 @@
+# graphify graf taramasından hariç tutulanlar
+.agents/
+composer-setup.php
+tests/
+playwright.config.ts
