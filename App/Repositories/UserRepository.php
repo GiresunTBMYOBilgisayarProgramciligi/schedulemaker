@@ -76,19 +76,38 @@ class UserRepository extends BaseRepository
      * ve detail alanında reference_type = 'exam_assignment' bulunan item'lardan sayılır.
      * Hiç görevi olmayan akademisyenler de 0 değeriyle listeye dahil edilir.
      * Birim/bölüm filtresi kullanıcının kadro birimi/bölümü (users.unit_id / users.department_id) üzerinden uygulanır.
+     * $userIds verilirse yalnızca bu kullanıcılar sayılır ve döndürülür (ör. gözetmen seçim listesi);
+     * boş dizi verilirse sorgu çalıştırılmadan boş dizi döner.
      *
      * @param string $semester
      * @param string $academicYear
      * @param int|null $unitId
      * @param int|null $departmentId
+     * @param int[]|null $userIds null ise kullanıcı filtresi uygulanmaz
      * @return array<int, array{id:int, full_name:string, department_name:?string,
      *               by_type:array<string,int>, total:int, total_minutes:int}> by_type ExamType değerleriyle anahtarlanır
      */
-    public function getExamDutyStats(string $semester, string $academicYear, ?int $unitId = null, ?int $departmentId = null): array
+    public function getExamDutyStats(string $semester, string $academicYear, ?int $unitId = null, ?int $departmentId = null, ?array $userIds = null): array
     {
         $examTypes = ExamType::values();
         $academicRoles = UserRole::getAcademicRoles();
         $placeholders = fn(array $values) => implode(',', array_fill(0, count($values), '?'));
+
+        $dutyFilterSql = '';
+        $dutyFilterParams = [];
+        $filterSql = '';
+        $filterParams = [];
+        if ($userIds !== null) {
+            $userIds = array_values(array_unique(array_map('intval', $userIds)));
+            if (empty($userIds)) {
+                return [];
+            }
+            // Alt sorgu da süzülür ki yalnızca istenen kullanıcıların görevleri toplansın
+            $dutyFilterSql = " AND s.owner_id IN (" . $placeholders($userIds) . ")";
+            $dutyFilterParams = $userIds;
+            $filterSql = " AND u.id IN (" . $placeholders($userIds) . ")";
+            $filterParams = $userIds;
+        }
 
         // Her sınav türü için ayrı sayaç kolonu (type_0, type_1, ...)
         $typeColumns = [];
@@ -98,8 +117,6 @@ class UserRepository extends BaseRepository
             $outerTypeColumns[] = "COALESCE(duty.type_$i, 0) AS type_$i";
         }
 
-        $filterSql = '';
-        $filterParams = [];
         foreach (['unit_id' => $unitId, 'department_id' => $departmentId] as $column => $value) {
             if (!$value) {
                 continue;
@@ -127,6 +144,7 @@ class UserRepository extends BaseRepository
                   AND s.semester = ?
                   AND s.academic_year = ?
                   AND si.detail LIKE '%\"exam_assignment\"%'
+                  $dutyFilterSql
                 GROUP BY s.owner_id
             ) duty ON duty.user_id = u.id
             WHERE (u.role IN (" . $placeholders($academicRoles) . ") OR duty.user_id IS NOT NULL)
@@ -138,6 +156,7 @@ class UserRepository extends BaseRepository
             [OwnerType::USER->value],
             $examTypes,
             [$semester, $academicYear],
+            $dutyFilterParams,
             $academicRoles,
             $filterParams
         ));

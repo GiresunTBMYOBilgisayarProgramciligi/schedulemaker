@@ -17,7 +17,10 @@ Sınav programları için belirlenen zaman diliminde müsait olan gözetmenlerin
     *   İstenen her bir sınav parçası (`items`) için hocanın mevcut kayıtlarıyla çakışma kontrolü yapılır.
     *   Eğer hoca o saatte başka bir sınavda gözetmen ise veya dersi varsa "meşgul" kabul edilir.
     *   Tüm parçalar müsaitse hoca "müsait" olarak işaretlenir.
-4.  Çıktı, Frontend'deki seçici (select) elementine uygun formatta döner.
+4.  **Gün Notu (`day_note`)**: Müsait hocanın sınav günü dersi ve/veya sınavı varsa "Salı günü dersi ve sınavı var" gibi kısa not eklenir.
+5.  **Görev Sayısı (`exam_duty_count`)**: Hocanın, düzenlenen sınav türünde (ör. vize) aynı yarıyıl ve akademik yıldaki gözetmenlik görevi sayısı eklenir. Sayım, Sınav Analizleri sayfasıyla aynı kaynaktan (`UserRepository::getExamDutyStats`, `userIds` filtresiyle tek sorgu) alınır.
+6.  **Sıralama**: Hem dersi hem sınavı olanlar en üstte, ardından biri olanlar, sonra diğerleri; aynı grupta daha az görevi olan önce gelir.
+7.  Çıktı, Frontend'deki seçici (select) elementine uygun formatta döner.
 
 ## Dönüş Değeri
-*   `array`: Hoca ID ve Ad/Soyad bilgilerini içeren liste.
+*   `array`: Hoca ID, Ad/Soyad, `day_note` ve `exam_duty_count` bilgilerini içeren liste.

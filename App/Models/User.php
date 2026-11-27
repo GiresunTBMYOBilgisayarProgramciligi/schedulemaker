@@ -35,8 +35,10 @@ class User extends Model
     public array $affiliations = [];
     /** Gözetmen seçiminde gösterilen, aynı gün ders/sınav bilgisi (DB'ye yazılmaz) */
     public ?string $day_note = null;
+    /** Gözetmen seçiminde gösterilen, düzenlenen sınav türündeki gözetmenlik görevi sayısı (DB'ye yazılmaz) */
+    public ?int $exam_duty_count = null;
     protected array $dateFields = ['register_date', 'last_login'];
-    protected array $excludeFromDb = ['department', 'program', 'unit', 'schedules', 'lessons', 'affiliations', 'day_note'];
+    protected array $excludeFromDb = ['department', 'program', 'unit', 'schedules', 'lessons', 'affiliations', 'day_note', 'exam_duty_count'];
     protected string $table_name = "users";
 
 
