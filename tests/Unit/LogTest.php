@@ -127,6 +127,53 @@ class LogTest extends BaseTestCase
         @rmdir($tempDir);
     }
 
+    public function testFileHandlerFallsBackToErrorLogWhenLogFileIsNotWritable(): void
+    {
+        // Örn. haftalık log dosyasını cli kullanıcısı oluşturmuş, web sunucusu yazamıyor
+        $tempDir = sys_get_temp_dir() . '/schedulemaker_unwritable_' . uniqid();
+        mkdir($tempDir, 0555, true);
+        $errorLogFile = tempnam(sys_get_temp_dir(), 'schedulemaker_errlog_');
+        $previousErrorLog = ini_set('error_log', $errorLogFile);
+
+        try {
+            $logger = new \Monolog\Logger('database');
+            $logger->pushHandler(Log::createFileHandler($tempDir, 'database', 5, \Monolog\Level::Debug, \App\Core\AppRotatingFileHandler::FILE_PER_WEEK));
+
+            // İstisna fırlatmamalı (eskiden sayfayı düşürüyordu)
+            $logger->debug('IsScheduleComplete yazılamayan log testi');
+
+            $this->assertSame([], glob($tempDir . '/*.log'));
+            $this->assertStringContainsString('IsScheduleComplete yazılamayan log testi', (string)file_get_contents($errorLogFile));
+        } finally {
+            ini_set('error_log', $previousErrorLog === false ? '' : $previousErrorLog);
+            @unlink($errorLogFile);
+            @chmod($tempDir, 0755);
+            @rmdir($tempDir);
+        }
+    }
+
+    public function testFileHandlerCreatesGroupWritableLogFile(): void
+    {
+        $tempDir = sys_get_temp_dir() . '/schedulemaker_perm_' . uniqid();
+        mkdir($tempDir, 0777, true);
+
+        try {
+            $handler = Log::createFileHandler($tempDir, 'system', 5, \Monolog\Level::Debug, \App\Core\AppRotatingFileHandler::FILE_PER_DAY);
+            $logger = new \Monolog\Logger('system');
+            $logger->pushHandler($handler);
+            $logger->info('İzin testi');
+            $handler->close();
+
+            $files = glob($tempDir . '/system-*.log');
+            $this->assertCount(1, $files);
+            clearstatcache();
+            $this->assertSame(Log::FILE_PERMISSION, fileperms($files[0]) & 0777);
+        } finally {
+            array_map('unlink', glob($tempDir . '/*') ?: []);
+            @rmdir($tempDir);
+        }
+    }
+
     public function testIsDebugHelperEvaluatesBooleanValuesCorrectly(): void
     {
         $backup = $_ENV['DEBUG'] ?? null;

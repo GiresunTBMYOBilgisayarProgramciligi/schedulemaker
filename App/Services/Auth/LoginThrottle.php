@@ -2,6 +2,7 @@
 
 namespace App\Services\Auth;
 
+use App\Core\Storage;
 use Exception;
 
 /**
@@ -90,7 +91,7 @@ class LoginThrottle
 
     private static function storePath(): string
     {
-        return dirname(__DIR__, 2) . '/storage/login_attempts.json';
+        return Storage::path('login_attempts.json');
     }
 
     /**
@@ -104,10 +105,6 @@ class LoginThrottle
     private static function withLock(callable $mutator): mixed
     {
         $file = self::storePath();
-        $dir  = dirname($file);
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0700, true);
-        }
 
         $handle = @fopen($file, 'c+');
         if ($handle === false) {

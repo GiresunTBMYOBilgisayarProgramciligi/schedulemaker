@@ -14,6 +14,10 @@
 - Yönetici panosundaki "Sınav Gözetmenlik Görevleri" kartı Sınav Analizleri sayfasına taşındı.
 - Esnek sınav kuralları `ExamScheduleService` dışına, `App\Services\Schedule\ExamRules` altında ayrı kural sınıflarına taşındı (`ExamWarningRule`, `DailyExamLimitRule`, `AdjacentClassOverlapRule`, `ExamWarningService`).
 
+### Fixed
+- Log dosyası yazılamadığında (ör. haftalık dosyayı komut satırı kullanıcısı oluşturduğu için web sunucusunun yazma izni yokken) sayfa hata veriyordu; artık kayıt PHP `error_log`'una düşer ve istek düşmez (`Log::createFileHandler`). Log dosyaları grup için yazılabilir (`0664`) oluşturulur.
+- `App/storage` klasörü yalnızca sahibine açık (`0700`) oluşturulduğu için web sunucusu ile komut satırı farklı kullanıcıyla çalıştığında `APP_KEY` kalıcı saklanamıyor ve giriş denemesi sınırı kaydedilemiyordu; klasör grup erişimli (`0770`), anahtar dosyası grup okunur (`0640`) oluşturulur. Storage yolu `App\Core\Storage` içinde tek yerde toplandı.
+
 ## [0.3.5] - 2026-10-27
 
 > **Veritabanı güncellemesi gerekli:** Mevcut kurulumlarda `update-database.sql` çalıştırılarak kullanılmayan `logs` tablosu kaldırılmalıdır.
