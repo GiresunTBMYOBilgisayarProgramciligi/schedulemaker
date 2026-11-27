@@ -41,12 +41,7 @@ class AppSecret
      */
     private static function loadOrGenerateFileKey(): string
     {
-        $dir  = dirname(__DIR__) . '/storage';
-        $file = $dir . '/app_key.key';
-
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0700, true);
-        }
+        $file = Storage::path('app_key.key');
 
         $handle = @fopen($file, 'c+');
         if ($handle === false) {
@@ -78,7 +73,8 @@ class AppSecret
                     $file
                 );
             } else {
-                @chmod($file, 0600);
+                // Grup okuyabilir: anahtarı web ve cli'dan hangisi üretirse üretsin, ortak gruptaki diğeri okuyabilsin
+                @chmod($file, 0640);
             }
 
             return $key;

@@ -4,8 +4,10 @@ namespace App\Core;
 
 use App\Middlewares\AuthMiddleware;
 use Monolog\Formatter\JsonFormatter;
+use Monolog\Handler\ErrorLogHandler;
+use Monolog\Handler\FallbackGroupHandler;
+use Monolog\Handler\HandlerInterface;
 use Monolog\Handler\NullHandler;
-use Monolog\Handler\RotatingFileHandler;
 use Monolog\Level;
 use Monolog\Logger;
 
@@ -15,6 +17,9 @@ use Monolog\Logger;
  */
 class Log
 {
+    /** Log dosyası izni: web ve cli ortak grupla aynı dosyaya yazabilsin */
+    public const FILE_PERMISSION = 0664;
+
     /** @var array<string, Logger> */
     private static array $loggers = [];
 
@@ -229,19 +234,28 @@ class Log
             };
         }
 
-        // Rotasyonlu dosya işleyicisi: Logs/{channel}-{date}.log
-        // filePermission null bırakılır; böylece farklı kullanıcılar (web www-data ve cli) chmod yetki hatası almaz
-        $logFile = $logDir . '/' . $channel . '.log';
-        $handler = new AppRotatingFileHandler($logFile, $maxFiles, $minLevel, true, null);
-        $handler->setFilenameFormat('{filename}-{date}', $dateFormat);
-
-        // JSON formatlayıcı: her log satırı tekil ve ayrıştırılabilir bir JSON nesnesidir
-        $formatter = new JsonFormatter(JsonFormatter::BATCH_MODE_NEWLINES, true);
-        $handler->setFormatter($formatter);
-
-        $logger->pushHandler($handler);
+        $logger->pushHandler(self::createFileHandler($logDir, $channel, $maxFiles, $minLevel, $dateFormat));
 
         return $logger;
+    }
+
+    /**
+     * Kanal için rotasyonlu dosya işleyicisini oluşturur: Logs/{channel}-{date}.log
+     *
+     * Log dosyası yazılamazsa (ör. dosyayı cli kullanıcısı oluşturmuş, web sunucusunun yazma izni yok)
+     * kayıt PHP error_log'una düşer; loglama hatası isteği hiçbir zaman düşürmez.
+     * Dosyalar grup için yazılabilir oluşturulur (0664) ki web ve cli ortak grupla aynı dosyaya yazabilsin;
+     * Monolog izni @chmod ile uygular, başka kullanıcıya ait dosyada hata vermez.
+     */
+    public static function createFileHandler(string $logDir, string $channel, int $maxFiles, Level $minLevel, string $dateFormat): HandlerInterface
+    {
+        $fileHandler = new AppRotatingFileHandler($logDir . '/' . $channel . '.log', $maxFiles, $minLevel, true, self::FILE_PERMISSION);
+        $fileHandler->setFilenameFormat('{filename}-{date}', $dateFormat);
+
+        // JSON formatlayıcı: her log satırı tekil ve ayrıştırılabilir bir JSON nesnesidir
+        $fileHandler->setFormatter(new JsonFormatter(JsonFormatter::BATCH_MODE_NEWLINES, true));
+
+        return new FallbackGroupHandler([$fileHandler, new ErrorLogHandler(ErrorLogHandler::OPERATING_SYSTEM, $minLevel)]);
     }
 
     /**
