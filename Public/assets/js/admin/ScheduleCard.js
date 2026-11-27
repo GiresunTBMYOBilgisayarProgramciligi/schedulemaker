@@ -709,8 +709,11 @@ class ScheduleCard {
                     option.dataset.size = item.class_size;
                     option.dataset.examSize = item.exam_size;
                 } else {
-                    option.innerText = `${item.title} ${item.name} ${item.last_name}`;
+                    // Saf ad ayrıca saklanır; metne eklenen notlar kayıtta ada karışmasın
+                    option.dataset.name = `${item.title} ${item.name} ${item.last_name}`;
+                    option.innerText = option.dataset.name;
                     if (item.day_note) option.innerText += ` — ${item.day_note}`;
+                    if (item.exam_duty_count != null) option.innerText += ` · ${item.exam_duty_count} görev`;
                 }
                 targetSelect.appendChild(option);
             });

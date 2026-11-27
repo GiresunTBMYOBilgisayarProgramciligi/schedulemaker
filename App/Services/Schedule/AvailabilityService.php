@@ -379,11 +379,46 @@ class AvailabilityService extends BaseService
             }
         }
 
-        // Hem dersi hem sınavı olanlar en üstte, ardından biri olanlar, sonra diğerleri (usort kararlıdır)
+        $this->attachExamDutyCounts($availableObservers, $dto);
+
+        // Hem dersi hem sınavı olanlar en üstte, ardından biri olanlar, sonra diğerleri;
+        // aynı grupta daha az görevi olan önce gelir (görev dağılımı dengelensin diye, usort kararlıdır)
         $rank = fn(User $o) => $o->day_note === null ? 0 : (str_contains($o->day_note, ' ve ') ? 2 : 1);
-        usort($availableObservers, fn(User $a, User $b) => $rank($b) <=> $rank($a));
+        usort(
+            $availableObservers,
+            fn(User $a, User $b) => [$rank($b), $a->exam_duty_count] <=> [$rank($a), $b->exam_duty_count]
+        );
 
         return $availableObservers;
+    }
+
+    /**
+     * Gözetmenlere, düzenlenen sınav türündeki gözetmenlik görevi sayısını (exam_duty_count) yazar.
+     * Sayım Sınav Analizleri sayfasıyla aynı kaynaktan (UserRepository::getExamDutyStats) gelir.
+     *
+     * @param User[] $observers
+     * @param AvailabilityFilterDTO $dto
+     * @return void
+     * @throws Exception
+     */
+    private function attachExamDutyCounts(array $observers, AvailabilityFilterDTO $dto): void
+    {
+        if (empty($observers)) {
+            return;
+        }
+        $stats = (new UserRepository())->getExamDutyStats(
+            $dto->semester,
+            $dto->academic_year,
+            userIds: array_map(fn(User $o) => $o->id, $observers)
+        );
+        $counts = array_column(
+            array_map(fn(array $row) => ['id' => $row['id'], 'count' => $row['by_type'][$dto->type] ?? 0], $stats),
+            'count',
+            'id'
+        );
+        foreach ($observers as $observer) {
+            $observer->exam_duty_count = $counts[$observer->id] ?? 0;
+        }
     }
 
     /**

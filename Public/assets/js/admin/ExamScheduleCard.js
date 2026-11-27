@@ -453,7 +453,7 @@ class ExamScheduleCard extends ScheduleCard {
                 // Sunucudan gelen sıra (dersi/sınavı olanlar önde) korunsun diye seçeneklere sıra numarası verilir
                 const allOptions = Array.from(selectElement.options)
                     .filter(o => o.value)
-                    .map((o, i) => ({ value: o.value, text: o.innerText, rank: i }));
+                    .map((o, i) => ({ value: o.value, text: o.innerText, name: o.dataset.name, rank: i }));
                 selectElement.innerHTML = "";
                 const ts = new TomSelect(selectElement, {
                     placeholder: placeholder,
@@ -601,8 +601,10 @@ class ExamScheduleCard extends ScheduleCard {
                         isValid = false;
                     } else {
                         let observersList = selectedObserverIds.map(id => {
-                            // Seçenek metnindeki " — Çarşamba günü dersi var" notu karta aktarılmaz
-                            let text = observerTS ? (observerTS.options[id]?.text || '').split(' — ')[0] : '';
+                            // Seçenek metnindeki gün notu ve görev sayısı karta aktarılmaz; saf ad kullanılır.
+                            // Mevcut atamadan eklenen seçeneklerde name yoktur, text zaten saf addır.
+                            const opt = observerTS ? observerTS.options[id] : null;
+                            let text = opt ? (opt.name ?? opt.text ?? '') : '';
                             return {
                                 id: parseInt(id),
                                 name: text

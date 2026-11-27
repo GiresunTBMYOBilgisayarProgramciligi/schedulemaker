@@ -273,4 +273,76 @@ class AvailabilityServiceTest extends BaseTestCase
         $this->assertContains($lecturerAId, $observerIds);
         $this->assertNotContains($lecturerBId, $observerIds);
     }
+
+    public function testAvailableObserversIncludeDutyCountOfEditedExamTypeAndSortFewerFirst(): void
+    {
+        $busyId = $this->insert('users', [
+            'name' => 'Çok Görevli',
+            'last_name' => 'Test',
+            'mail' => 'obs_busy_' . uniqid() . '@test.com',
+            'role' => 'lecturer',
+            'department_id' => $this->deptId,
+            'unit_id' => $this->unitId
+        ]);
+        $freeId = $this->insert('users', [
+            'name' => 'Görevsiz',
+            'last_name' => 'Test',
+            'mail' => 'obs_free_' . uniqid() . '@test.com',
+            'role' => 'lecturer',
+            'department_id' => $this->deptId,
+            'unit_id' => $this->unitId
+        ]);
+
+        // Görevler sorgulanan günden (1) farklı bir günde: ikisi de müsait kalır ve gün notu almaz
+        $addDuties = function (int $userId, string $type, int $count): void {
+            $scheduleId = $this->insert('schedules', [
+                'type' => $type,
+                'owner_type' => OwnerType::USER->value,
+                'owner_id' => $userId,
+                'semester' => 'Güz',
+                'academic_year' => '2025 - 2026',
+                'is_published' => 0
+            ]);
+            for ($i = 0; $i < $count; $i++) {
+                $this->insert('schedule_items', [
+                    'schedule_id' => $scheduleId,
+                    'day_index' => 3,
+                    'week_index' => 0,
+                    'start_time' => sprintf('%02d:00:00', 9 + $i),
+                    'end_time' => sprintf('%02d:00:00', 10 + $i),
+                    'status' => ScheduleItemStatus::SINGLE->value,
+                    'data' => serialize([['lesson_id' => 1]]),
+                    'detail' => serialize(['reference_type' => 'exam_assignment'])
+                ]);
+            }
+        };
+        $addDuties($busyId, 'final-exam', 2);
+        // Başka sınav türündeki görevler final listesindeki sayıya katılmamalı
+        $addDuties($freeId, 'midterm-exam', 3);
+
+        $dto = AvailabilityFilterDTO::fromArray([
+            'academic_year' => '2025 - 2026',
+            'semester' => 'Güz',
+            'type' => 'final-exam',
+            'day_index' => 1,
+            'items' => json_encode([
+                ['start_time' => '10:00:00', 'end_time' => '12:00:00']
+            ])
+        ]);
+
+        $observers = $this->service->availableObservers($dto);
+        $byId = [];
+        $position = [];
+        foreach ($observers as $i => $observer) {
+            $byId[$observer->id] = $observer;
+            $position[$observer->id] = $i;
+        }
+
+        $this->assertSame(2, $byId[$busyId]->exam_duty_count);
+        $this->assertSame(0, $byId[$freeId]->exam_duty_count);
+        $this->assertNull($byId[$busyId]->day_note);
+        $this->assertNull($byId[$freeId]->day_note);
+        // Aynı gün durumu eşit: daha az görevli olan önce gelir
+        $this->assertLessThan($position[$busyId], $position[$freeId]);
+    }
 }
