@@ -63,8 +63,6 @@ class ScheduleNoteRepository extends BaseRepository
             'program_id'    => $programId,
             'academic_year' => $academicYear,
             'semester'      => $semester,
-            'aff_academic_year' => $academicYear,
-            'aff_semester'      => $semester,
         ]);
         $lecturerIds = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
 

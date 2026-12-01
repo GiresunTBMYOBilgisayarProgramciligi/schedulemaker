@@ -162,6 +162,17 @@ class LessonCombinePermissionTest extends BaseTestCase
         $this->assertSame([$this->otherDeptId], $this->affiliatedDepartments($lecturer));
     }
 
+    public function testScheduleNoteQueriesRunWithAffiliationPeriodFilter(): void
+    {
+        $lecturer = $this->createUser('lecturer', $this->bpDeptId, $this->bpProgramId);
+        $this->createLesson($this->bankDeptId, $this->bankProgramId, $lecturer);
+        $repo = new \App\Repositories\ScheduleNoteRepository();
+
+        // Her iki sorgu da parametre uyuşmazlığı olmadan çalışmalı (HY093 regresyonu)
+        $this->assertIsArray($repo->getProgramNotes($this->bankProgramId, $this->academicYear, $this->semester, 'lesson'));
+        $this->assertIsArray($repo->getUnitNotes($this->unitId, $this->academicYear, $this->semester, 'lesson'));
+    }
+
     // ── Birleştirme yetkisi (#134) ──────────────────────────────────────────────
 
     public function testDepartmentHeadCanCombineLessonsOfOwnLecturerInOtherDepartment(): void
