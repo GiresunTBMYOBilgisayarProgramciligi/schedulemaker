@@ -4,6 +4,7 @@ namespace App\Validators;
 
 use App\Exceptions\ValidationException;
 use App\DTOs\DeleteCombineLessonDTO;
+use App\Enums\ExamType;
 
 class DeleteCombineLessonValidator extends BaseValidator
 {
@@ -17,6 +18,12 @@ class DeleteCombineLessonValidator extends BaseValidator
 
         if (isset($data['type']) && !in_array($data['type'], ['lesson', 'exam'])) {
             $errors['type'] = 'Geçersiz tür.';
+        }
+
+        // Sınav bağlantıları sınav türüne özeldir; hangi türün bağlantısının kaldırılacağı belirtilmelidir
+        if (($data['type'] ?? null) === 'exam'
+            && (empty($data['exam_type']) || !is_string($data['exam_type']) || !ExamType::isExamType($data['exam_type']))) {
+            $errors['exam_type'] = 'Bağlantısı kaldırılacak sınav türü belirtilmemiş veya geçersiz.';
         }
 
         if (isset($data['semester']) && !in_array($data['semester'], ['Güz', 'Bahar', 'Yaz'])) {

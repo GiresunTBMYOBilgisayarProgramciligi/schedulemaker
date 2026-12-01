@@ -386,10 +386,28 @@ class Lesson extends Model
     }
 
     /**
-     * Sınav birleştirme: Üst ders ilişkisi (exam_parent_lesson_id)
+     * Sınav birleştirme ilişkileri sınav türüne özeldir; ilişki seçeneklerindeki 'exam_type' zorunludur.
+     *
+     * @param array $options İlişki seçenekleri (exam_type: ExamType değeri)
+     * @return string Geçerli ExamType değeri
+     */
+    private static function examTypeOption(array $options): string
+    {
+        $examType = $options['exam_type'] ?? null;
+        if ($examType instanceof ExamType) {
+            return $examType->value;
+        }
+        if (!is_string($examType) || !ExamType::isExamType($examType)) {
+            throw new \InvalidArgumentException("Sınav birleştirme ilişkisi için geçerli bir 'exam_type' seçeneği gerekli.");
+        }
+        return $examType;
+    }
+
+    /**
+     * Sınav birleştirme: Üst ders ilişkisi (verilen sınav türünde)
      *
      * @param array $results
-     * @param array $options
+     * @param array $options semester, academic_year, exam_type (zorunlu), with
      * @return array
      * @throws Exception
      */
@@ -403,7 +421,7 @@ class Lesson extends Model
 
         $combinations = (new LessonCombination())->get()->where([
             'child_lesson_id' => ['in' => $childIds],
-            'type' => 'exam',
+            'type' => self::examTypeOption($options),
             'semester' => $semester,
             'academic_year' => $academicYear
         ])->all();
@@ -431,10 +449,10 @@ class Lesson extends Model
     }
 
     /**
-     * Sınav birleştirme: Alt dersler ilişkisi (exam_parent_lesson_id ile bağlı dersler)
+     * Sınav birleştirme: Alt dersler ilişkisi (verilen sınav türünde bu derse bağlı dersler)
      *
      * @param array $results
-     * @param array $options
+     * @param array $options semester, academic_year, exam_type (zorunlu), with
      * @return array
      * @throws Exception
      */
@@ -448,7 +466,7 @@ class Lesson extends Model
 
         $combinations = (new LessonCombination())->get()->where([
             'parent_lesson_id' => ['in' => $parentIds],
-            'type' => 'exam',
+            'type' => self::examTypeOption($options),
             'semester' => $semester,
             'academic_year' => $academicYear
         ])->all();
@@ -519,17 +537,18 @@ class Lesson extends Model
 
     /**
      * Sınav birleştirmesinde bu dersin bağlı olduğu kök (üst) dersin ID'sini döner.
-     * Ders başka bir dersin sınavına bağlı değilse kendi ID'si döner.
+     * Ders verilen sınav türünde başka bir dersin sınavına bağlı değilse kendi ID'si döner.
      *
+     * @param string $examType Sınav türü (ExamType değeri)
      * @param string|null $semester Dönem; verilmezse sistem ayarındaki dönem
      * @param string|null $academicYear Akademik yıl; verilmezse sistem ayarındaki yıl
      * @return int
      */
-    public function getExamRootLessonId(?string $semester = null, ?string $academicYear = null): int
+    public function getExamRootLessonId(string $examType, ?string $semester = null, ?string $academicYear = null): int
     {
         $comb = (new LessonCombination())->get()->where([
             'child_lesson_id' => $this->id,
-            'type' => 'exam',
+            'type' => self::examTypeOption(['exam_type' => $examType]),
             'semester' => $semester ?? getSettingValue('semester'),
             'academic_year' => $academicYear ?? getSettingValue('academic_year')
         ])->first();
@@ -538,25 +557,26 @@ class Lesson extends Model
     }
 
     /**
-     * Sınav birleştirme ile bağlı derslerin (exam parent ve tüm exam child'lar) ID listesini döner.
+     * Verilen sınav türünde sınav birleştirme ile bağlı derslerin (exam parent ve tüm exam child'lar) ID listesini döner.
      *
+     * @param string $examType Sınav türü (ExamType değeri)
      * @param string|null $semester Dönem; verilmezse sistem ayarındaki dönem
      * @param string|null $academicYear Akademik yıl; verilmezse sistem ayarındaki yıl
      * @return array
      */
-    public function getExamLinkedLessonIds(?string $semester = null, ?string $academicYear = null): array
+    public function getExamLinkedLessonIds(string $examType, ?string $semester = null, ?string $academicYear = null): array
     {
         $semester = $semester ?? getSettingValue('semester');
         $academicYear = $academicYear ?? getSettingValue('academic_year');
 
-        $rootId = $this->getExamRootLessonId($semester, $academicYear);
+        $rootId = $this->getExamRootLessonId($examType, $semester, $academicYear);
         $ids = [$rootId];
 
         // Her sorgu için yeni nesne kullanılır; first() limit(1) ayarladığından aynı nesne
         // tekrar kullanılırsa sonraki all() sorgusu da tek kayıtla sınırlanır.
         $children = (new LessonCombination())->get()->where([
             'parent_lesson_id' => $rootId,
-            'type' => 'exam',
+            'type' => $examType,
             'semester' => $semester,
             'academic_year' => $academicYear
         ])->all();
@@ -592,12 +612,14 @@ class Lesson extends Model
      * Sınavın kapsadığı tüm dersler: kök (üst) ders, grup kardeşleri, sınav birleştirmesiyle bağlı
      * alt dersler ve onların grup kardeşleri. İlk eleman her zaman kök derstir.
      * Sınav kaydetme, silme/taşıma ve uyarı kontrolleri kapsamı buradan almalıdır.
+     * Sınav birleştirmeleri sınav türüne özeldir (ör. vizede bağlı ders finalde bağlı olmayabilir).
      *
+     * @param string $examType Sınav türü (ExamType değeri)
      * @return Lesson[] ders id => Lesson
      */
-    public function getExamScope(?string $semester = null, ?string $academicYear = null): array
+    public function getExamScope(string $examType, ?string $semester = null, ?string $academicYear = null): array
     {
-        $rootId = $this->getExamRootLessonId($semester, $academicYear);
+        $rootId = $this->getExamRootLessonId($examType, $semester, $academicYear);
         $root = $rootId === (int)$this->id ? $this : ((new Lesson())->find($rootId) ?: $this);
 
         $scope = [];
@@ -610,7 +632,7 @@ class Lesson extends Model
         $addGroup($root);
         $linkedIds = [];
         foreach ($scope as $member) {
-            $linkedIds = array_merge($linkedIds, $member->getExamLinkedLessonIds($semester, $academicYear));
+            $linkedIds = array_merge($linkedIds, $member->getExamLinkedLessonIds($examType, $semester, $academicYear));
         }
         $childIds = array_diff(array_unique($linkedIds), array_keys($scope));
         if ($childIds) {
@@ -625,23 +647,25 @@ class Lesson extends Model
     /**
      * Sınav kapsamındaki (grup kardeşleri ve sınav birleştirmeleri dahil) tüm ders ID'leri.
      *
+     * @param string $examType Sınav türü (ExamType değeri)
      * @return int[]
      */
-    public function getExamAllLinkedLessonIds(?string $semester = null, ?string $academicYear = null): array
+    public function getExamAllLinkedLessonIds(string $examType, ?string $semester = null, ?string $academicYear = null): array
     {
-        return array_keys($this->getExamScope($semester, $academicYear));
+        return array_keys($this->getExamScope($examType, $semester, $academicYear));
     }
 
     /**
      * Sınav programında birleştirilmiş toplam mevcudu (bağlı dersler ve diğer gruplar dahil) döner.
      *
+     * @param string $examType Sınav türü (ExamType değeri)
      * @param string|null $semester Dönem; verilmezse sistem ayarındaki dönem
      * @param string|null $academicYear Akademik yıl; verilmezse sistem ayarındaki yıl
      * @return int
      */
-    public function getExamTotalSize(?string $semester = null, ?string $academicYear = null): int
+    public function getExamTotalSize(string $examType, ?string $semester = null, ?string $academicYear = null): int
     {
-        $linkedIds = $this->getExamAllLinkedLessonIds($semester, $academicYear);
+        $linkedIds = $this->getExamAllLinkedLessonIds($examType, $semester, $academicYear);
         return (int)(new Lesson())->get()->where(['id' => ['in' => $linkedIds]])->sum('size');
     }
 
@@ -673,7 +697,7 @@ class Lesson extends Model
         $academicYear = $academicYear ?? getSettingValue('academic_year');
 
         if ($isExam) {
-            $linkedIds = $this->getExamAllLinkedLessonIds($semester, $academicYear);
+            $linkedIds = $this->getExamAllLinkedLessonIds($type, $semester, $academicYear);
 
             // Toplam grup mevcudunu hesapla
             $targetSize = (new Lesson())->get()->where(['id' => ['in' => $linkedIds]])->sum('size');

@@ -8,10 +8,16 @@ document.addEventListener('DOMContentLoaded', function () {
         const formData = new FormData(combineExamForm);
         const parentId = formData.get('parent_lesson_id');
         const childId  = formData.get('child_lesson_id');
+        const examType = formData.get('exam_type');
 
         // İki accordion'dan hangisinin dolu olduğunu belirle
         const hasParent = parentId && parentId !== '0';
         const hasChild  = childId && childId !== '0';
+
+        if (!examType) {
+            new Toast().prepareToast('Uyarı', 'Lütfen sınav türünü seçin.', 'warning');
+            return;
+        }
 
         if (!hasParent && !hasChild) {
             new Toast().prepareToast('Uyarı', 'Lütfen bir ders seçin.', 'warning');
@@ -35,7 +41,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 body: JSON.stringify({
                     parent_lesson_id: parseInt(finalParentId),
-                    child_lesson_id: parseInt(finalChildId)
+                    child_lesson_id: parseInt(finalChildId),
+                    exam_type: examType
                 })
             });
             const data = await res.json();

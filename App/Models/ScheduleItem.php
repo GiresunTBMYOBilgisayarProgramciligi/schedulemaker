@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Core\Model;
+use App\Enums\ExamType;
 use App\Enums\LessonType;
 use App\Enums\ScheduleItemStatus;
 use function App\Helpers\getSettingValue;
@@ -126,18 +127,23 @@ class ScheduleItem extends Model
             'semester' => $semester,
             'academic_year' => $academicYear
         ];
+        $with = [
+            'childLessons' => $relationOptions,
+            'program',
+            'parentLesson' => $relationOptions,
+        ];
+        // Sınav birleştirmeleri sınav türüne özeldir; yalnızca sınav programlarında o türün ilişkileri yüklenir
+        if ($this->schedule && ExamType::isExamType((string) $this->schedule->type)) {
+            $examOptions = $relationOptions + ['exam_type' => $this->schedule->type];
+            $with['examParentLesson'] = $examOptions;
+            $with['examChildLessons'] = $examOptions;
+        }
 
         foreach ($this->data as $dayData) {
             if ($dayData == null)
                 continue;
 
-            $lesson = (new Lesson())->get()->where(['id' => $dayData['lesson_id']])->with([
-                'childLessons' => $relationOptions, 
-                'program', 
-                'parentLesson' => $relationOptions, 
-                'examParentLesson' => $relationOptions, 
-                'examChildLessons' => $relationOptions
-            ])->first();
+            $lesson = (new Lesson())->get()->where(['id' => $dayData['lesson_id']])->with($with)->first();
             if ($lesson === null) {
                 throw new \Exception("ScheduleItem ID: {$this->id} için ders (ID: {$dayData['lesson_id']}) bulunamadı.");
             }

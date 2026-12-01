@@ -49,7 +49,7 @@ Aynı programda farklı sınıf düzeylerinin (1-2, 1-3, 2-4 ...) sınavları za
 - Günlük sınır gibi **engelleyici değildir**: uyarı gösterilir, kullanıcı onaylarsa işlem devam eder (MYO'larda katı, fakültelerde esnek bir kural olduğu için).
 - Tam aynı saat değil, süre kesişimine bakılır (`TimeHelper::isOverlapping`); peş peşe sınavlar çakışma sayılmaz.
 - Yalnızca aynı program içinde geçerlidir; aynı sınıf düzeyi (bunun için günlük sınır var) ve farklı programlar uyarı üretmez.
-- Sınav birleştirmesi (`lesson_combinations`, `type='exam'`) ile bağlı dersler farklı sınıflarda olsa da aynı sınav sayılır, birbirinin çakışması sayılmaz.
+- Aynı sınav türünde sınav birleştirmesi (`lesson_combinations`, `type` = sınav türü) ile bağlı dersler farklı sınıflarda olsa da aynı sınav sayılır, birbirinin çakışması sayılmaz.
 - Taşıma/düzenlemede silinecek sınav sayıma dahil edilmez.
 
 ### Esnek Kuralların Yapısı
@@ -106,14 +106,22 @@ Sınav programında bir dersin mevcudu ile seçilen derslik kapasitesi arasında
 
 ### Temel Prensipler
 1. **`parent_lesson_id` sınav programında etkisizdir** — Sınav programında sadece `exam_parent_lesson_id` dikkate alınır. `parent_lesson_id` (ders birleştirme) ile bağlı child dersler sınav programında bağımsız olarak listelenir.
-2. **Otomatik bağlantı:** `parent_lesson_id` atandığında (ders birleştirme) `exam_parent_lesson_id` de otomatik atanır
+2. **Otomatik bağlantı:** Ders birleştirmede tüm sınav türleri için sınav bağlantısı da otomatik kurulur
 3. **Bağımsız koparma:** Sınav birleştirmesi kaldırıldığında ders birleştirmesi etkilenmez
 4. **Hoca kısıtı yok** — Farklı hocaların dersleri sınav için birleştirilebilir
 5. **Sınav süresi parent'tan** — Modal'da belirlenen süre tüm exam child'lar için geçerli
 
+### Sınav Türüne Özel Birleştirme
+Sınav birleştirmesi **sınav türü bazında** tutulur: `lesson_combinations.type` alanı `'lesson'` (ders birleştirme) ya da bir `ExamType` değeridir (`midterm-exam`, `final-exam`, `makeup-exam`). Ara sınavda birleştirilen iki ders final sınavında ayrı kalabilir.
+- **Birleştirme** (`combineExamLesson`): Modal'da sınav türü seçilir; bağlantı, child'ın sınav kayıtlarının temizlenmesi ve parent programının child'a kopyalanması yalnızca o türde ve o dönemde yapılır.
+- **Kaldırma** (`deleteExamParentLesson`): Ders sayfasında her sınav türü ayrı rozet olarak gösterilir (Ara Sınav / Final Sınavı / Bütünleme Sınavı); rozet yalnızca o türün bağlantısını kaldırır. O türde yalnızca bağı kesilen dersin (ve grup kardeşlerinin) kayıtları silinir (`ExamScheduleService::detachLessonFromCombinedExam`); üst ders, diğer bağlı dersler, derslik ve gözetmen kayıtları korunur. Aynı program/yarıyılda birleşik sınavda kalan ders varsa program kaydı ona devredilir. Diğer sınav türlerinin programı bozulmaz.
+- **Ders birleştirme** (`combineLesson`) ders bağlantısıyla birlikte üç sınav türü için de sınav bağlantısı kurar. Child herhangi bir türde başka derse sınav bağlantısıyla bağlıysa ders birleştirme reddedilir.
+- **Üst dersin üst dersi olamaz:** Bağlanmak istenen ders o türde başka bir derse bağlıysa yeni ders kök derse bağlanır; bağlanan dersin alt dersleri de köke taşınır. Kullanıcıya başarı mesajında uyarı verilir. Ders birleştirmede bu çözümleme her sınav türü için ayrı yapılır (üst ders vizede X'e bağlıysa yeni ders vizede X'e, finalde doğrudan üst derse bağlanır).
+- Ders bağının kaldırılması sınav bağlarını ve sınav programlarını etkilemez. Birleşik sınavın alt dersi silinirken yalnızca kendi kayıtları ayrılır.
+- `examParentLesson` / `examChildLessons` ilişkileri `exam_type` seçeneği olmadan yüklenemez; `Lesson::getExamRootLessonId`, `getExamLinkedLessonIds`, `getExamScope`, `getExamAllLinkedLessonIds`, `getExamTotalSize` ilk parametre olarak sınav türünü alır. Sınav programı bağlamında tür, işlem yapılan `Schedule::$type` değeridir.
+
 ### Birleştirme Yapılabilecek Yerler
-- **Ders detay sayfası:** "Sınav Birleştir" butonu → TomSelect ile ders arama
-- **Sınav programı düzenleme:** Available lessons listesinde sağ tık → "Sınav Birleştir"
+- **Ders detay sayfası:** "Sınav Birleştir" butonu → sınav türü seçimi + TomSelect ile ders arama
 
 ### Teknik Detaylar
 - `Lesson` modeline `exam_parent_lesson_id` property'si, `examParentLesson` ve `examChildLessons` relation'ları eklendi

@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Enums\ExamType;
 use App\Models\Lesson;
 use App\Models\LessonAssignment;
 
@@ -59,9 +60,7 @@ class LessonRepository extends BaseRepository
                 'building',
                 'assignments' => ['with' => ['lecturer']],
                 'parentLesson' => ['with' => ['program']], 
-                'childLessons' => ['with' => ['program']], 
-                'examParentLesson' => ['with' => ['program']], 
-                'examChildLessons' => ['with' => ['program']]
+                'childLessons' => ['with' => ['program']]
             ])
             ->first();
 
@@ -119,6 +118,9 @@ class LessonRepository extends BaseRepository
     /**
      * Sınav birleştirme için aynı dönem ve akademik yıldaki diğer tüm dersleri getirir.
      *
+     * Ders sayfasındaki "Sınav Birleştir" modalının aday ders listesidir. Hangi sınav türünde zaten bağlı
+     * olduğu türe göre değiştiğinden burada elenmez; birleştirme sırasında LessonService kontrol eder.
+     *
      * @param int $excludeLessonId Aramadan dışlanacak mevcut dersin ID'si
      * @param string $semester Yarıyıl
      * @param string $academicYear Akademik yıl
@@ -149,10 +151,64 @@ class LessonRepository extends BaseRepository
         $model = new $this->modelClass;
         return $model->get()->where([
             'id' => ['in' => $lessonIds]
-        ])->with([
-            'program', 
-            'examParentLesson' => ['semester' => $semester, 'academic_year' => $academicYear]
-        ])->all();
+        ])->with(['program'])->all();
+    }
+
+    /**
+     * Dersin sınav birleştirme bağlantılarını sınav türüne göre gruplayarak döner.
+     * Ders sayfasında hangi sınav türünde hangi derse bağlı olduğunu göstermek için kullanılır.
+     * Gruplu derslerde bağlantılar ilk grupta tutulduğundan ilk grubun bağlantıları döner
+     * ('lessonId' bağlantının sahibi olan ilk grubun ID'sidir; bağlantı kaldırma bu ID ile yapılır).
+     *
+     * @param int $lessonId
+     * @param string $semester
+     * @param string $academicYear
+     * @return array{lessonId: int, parents: array<int, array{lesson: Lesson, examTypes: ExamType[]}>, children: array<int, array{lesson: Lesson, examTypes: ExamType[]}>}
+     * @throws \Exception
+     */
+    public function getExamCombinationsByType(int $lessonId, string $semester, string $academicYear): array
+    {
+        $lesson = (new Lesson())->find($lessonId);
+        if ($lesson) {
+            $lessonId = (int) $lesson->getExamGroupLessons()[0]->id;
+        }
+        $result = ['lessonId' => $lessonId, 'parents' => [], 'children' => []];
+        $examTypes = ExamType::values();
+        $typePlaceholders = implode(',', array_fill(0, count($examTypes), '?'));
+        $stmt = $this->db->prepare(
+            "SELECT parent_lesson_id, child_lesson_id, type FROM lesson_combinations
+              WHERE (parent_lesson_id = ? OR child_lesson_id = ?)
+                AND type IN ($typePlaceholders) AND semester = ? AND academic_year = ?"
+        );
+        $stmt->execute([$lessonId, $lessonId, ...$examTypes, $semester, $academicYear]);
+        $combinations = $stmt->fetchAll(\PDO::FETCH_OBJ);
+        if (empty($combinations)) {
+            return $result;
+        }
+
+        $relatedIds = [];
+        foreach ($combinations as $combination) {
+            $relatedIds[] = (int) ($combination->parent_lesson_id == $lessonId ? $combination->child_lesson_id : $combination->parent_lesson_id);
+        }
+        $lessons = [];
+        foreach ((new Lesson())->get()->where(['id' => ['in' => array_values(array_unique($relatedIds))]])->with(['program'])->all() as $lesson) {
+            $lessons[(int) $lesson->id] = $lesson;
+        }
+
+        // Sınav türleri her zaman ExamType sırasıyla (vize, final, bütünleme) listelenir
+        $order = array_flip(ExamType::values());
+        usort($combinations, fn($a, $b) => $order[$a->type] <=> $order[$b->type]);
+        foreach ($combinations as $combination) {
+            $isParentSide = $combination->child_lesson_id == $lessonId;
+            $relatedId = (int) ($isParentSide ? $combination->parent_lesson_id : $combination->child_lesson_id);
+            if (!isset($lessons[$relatedId])) {
+                continue;
+            }
+            $key = $isParentSide ? 'parents' : 'children';
+            $result[$key][$relatedId]['lesson'] = $lessons[$relatedId];
+            $result[$key][$relatedId]['examTypes'][] = ExamType::from($combination->type);
+        }
+        return $result;
     }
 
 

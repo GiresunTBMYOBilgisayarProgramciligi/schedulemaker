@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Enums\ExamType;
 use App\Models\LessonCombination;
 use Exception;
 
@@ -10,104 +11,67 @@ class LessonCombinationRepository extends BaseRepository
     protected string $modelClass = LessonCombination::class;
 
     /**
-     * Lesson + exam tipinde iki kombinasyon kaydı oluşturur.
-     * combineLesson işleminde child'ı parent'a bağlamak için kullanılır.
+     * Yalnızca verilen sınav türü için kombinasyon kaydı oluşturur.
+     * combineExamLesson işleminde kullanılır.
      *
-     * @param int    $parentId
-     * @param int    $childId
-     * @param string $semester
-     * @param string $academicYear
+     * @param int      $parentId
+     * @param int      $childId
+     * @param ExamType $examType
+     * @param string   $semester
+     * @param string   $academicYear
      * @throws Exception
      */
-    public function createLessonAndExamLink(int $parentId, int $childId, string $semester, string $academicYear): void
+    public function createExamLink(int $parentId, int $childId, ExamType $examType, string $semester, string $academicYear): void
     {
-        foreach (['lesson', 'exam'] as $type) {
-            $lc = new LessonCombination();
-            $lc->parent_lesson_id = $parentId;
-            $lc->child_lesson_id  = $childId;
-            $lc->type             = $type;
-            $lc->semester         = $semester;
-            $lc->academic_year    = $academicYear;
-            $lc->create();
-        }
+        $this->createLink($parentId, $childId, $examType->value, $semester, $academicYear);
     }
 
     /**
-     * Sadece exam tipinde kombinasyon kaydı oluşturur.
-     * combineExamLesson işleminde kullanılır.
+     * Verilen türde ('lesson' veya ExamType değeri) kombinasyon kaydı oluşturur.
      *
-     * @param int    $parentId
-     * @param int    $childId
-     * @param string $semester
-     * @param string $academicYear
      * @throws Exception
      */
-    public function createExamLink(int $parentId, int $childId, string $semester, string $academicYear): void
+    public function createLink(int $parentId, int $childId, string $type, string $semester, string $academicYear): void
     {
         $lc = new LessonCombination();
         $lc->parent_lesson_id = $parentId;
         $lc->child_lesson_id  = $childId;
-        $lc->type             = 'exam';
+        $lc->type             = $type;
         $lc->semester         = $semester;
         $lc->academic_year    = $academicYear;
         $lc->create();
     }
 
     /**
-     * Bir child'ın alt child'larını (grandchild) yeni bir parent'a yeniden bağlar.
-     * combineLesson sırasında child'ın mevcut alt derslerini de parent'a taşır.
+     * Bir dersin (eski üst ders) bu dönemdeki tüm alt bağlantılarını, bağlantı türüne göre yeni üst derslere taşır.
+     * combineLesson sırasında bağlanan dersin alt derslerini zincir oluşmaması için yeni köke aktarmak için kullanılır.
+     * Yalnızca parent_lesson_id = $oldParentId olan satırlar taşınır; alt dersin başka derslere olan bağlantıları korunur.
      *
-     * @param int    $grandChildId  Yeniden bağlanacak alt child dersin ID'si
-     * @param int    $newParentId   Hedef parent dersin ID'si
-     * @param string $semester
-     * @param string $academicYear
+     * @param int                $oldParentId
+     * @param array<string, int> $newParentByType Bağlantı türü ('lesson' / ExamType değeri) => yeni üst ders ID'si
+     * @param string             $semester
+     * @param string             $academicYear
+     * @return array<string, int[]> Bağlantı türü => taşınan alt ders ID'leri
      * @throws Exception
      */
-    public function reparentChild(int $grandChildId, int $newParentId, string $semester, string $academicYear): void
+    public function reparentChildrenOf(int $oldParentId, array $newParentByType, string $semester, string $academicYear): array
     {
-        $this->updateParent([
-            'child_lesson_id' => $grandChildId,
-            'semester'        => $semester,
-            'academic_year'   => $academicYear,
-        ], $newParentId);
-    }
-
-    /**
-     * Exam tipindeki bir child'ın alt child'larını (grandchild) yeni bir parent'a yeniden bağlar.
-     * combineExamLesson sırasında kullanılır.
-     *
-     * @param int    $grandChildId
-     * @param int    $newParentId
-     * @param string $semester
-     * @param string $academicYear
-     * @throws Exception
-     */
-    public function reparentExamChild(int $grandChildId, int $newParentId, string $semester, string $academicYear): void
-    {
-        $this->updateParent([
-            'child_lesson_id' => $grandChildId,
-            'type'            => 'exam',
-            'semester'        => $semester,
-            'academic_year'   => $academicYear,
-        ], $newParentId);
-    }
-
-    /**
-     * Filtreye uyan kombinasyon kayıtlarının parent dersini değiştirir.
-     * Model::update() tek kayıt (ID) üzerinden çalıştığı için kayıtlar tek tek güncellenir.
-     *
-     * @param array $filters
-     * @param int   $newParentId
-     * @throws Exception
-     */
-    private function updateParent(array $filters, int $newParentId): void
-    {
-        /** @var LessonCombination[] $combinations */
-        $combinations = (new LessonCombination())->get()->where($filters)->all();
-        foreach ($combinations as $combination) {
-            $combination->parent_lesson_id = $newParentId;
-            $combination->update();
+        $moved = [];
+        foreach ($newParentByType as $type => $newParentId) {
+            /** @var LessonCombination[] $combinations */
+            $combinations = (new LessonCombination())->get()->where([
+                'parent_lesson_id' => $oldParentId,
+                'type'             => $type,
+                'semester'         => $semester,
+                'academic_year'    => $academicYear,
+            ])->all();
+            foreach ($combinations as $combination) {
+                $combination->parent_lesson_id = $newParentId;
+                $combination->update();
+                $moved[$type][] = (int) $combination->child_lesson_id;
+            }
         }
+        return $moved;
     }
 
     /**
@@ -130,19 +94,20 @@ class LessonCombinationRepository extends BaseRepository
     }
 
     /**
-     * Bir child dersin exam tipindeki parent bağlantısını kaldırır.
-     * deleteExamParentLesson işleminde kullanılır.
+     * Bir child dersin verilen sınav türündeki parent bağlantısını kaldırır.
+     * deleteExamParentLesson işleminde kullanılır; diğer sınav türlerindeki bağlantılar korunur.
      *
-     * @param int    $childId
-     * @param string $semester
-     * @param string $academicYear
+     * @param int      $childId
+     * @param ExamType $examType
+     * @param string   $semester
+     * @param string   $academicYear
      * @throws Exception
      */
-    public function deleteExamLink(int $childId, string $semester, string $academicYear): void
+    public function deleteExamLink(int $childId, ExamType $examType, string $semester, string $academicYear): void
     {
         (new LessonCombination())->get()->where([
             'child_lesson_id' => $childId,
-            'type'            => 'exam',
+            'type'            => $examType->value,
             'semester'        => $semester,
             'academic_year'   => $academicYear,
         ])->delete();
@@ -164,6 +129,7 @@ class LessonCombinationRepository extends BaseRepository
             "UPDATE lesson_combinations
                 SET parent_lesson_id = :new_id
               WHERE parent_lesson_id = :old_id
+                AND child_lesson_id <> :new_id_self
                 AND NOT EXISTS (
                     SELECT 1 FROM (SELECT * FROM lesson_combinations) AS lc2
                      WHERE lc2.parent_lesson_id = :new_id2
@@ -174,9 +140,10 @@ class LessonCombinationRepository extends BaseRepository
                 )"
         );
         $stmt->execute([
-            ':new_id'  => $targetLessonId,
-            ':old_id'  => $sourceLessonId,
-            ':new_id2' => $targetLessonId,
+            ':new_id'      => $targetLessonId,
+            ':old_id'      => $sourceLessonId,
+            ':new_id2'     => $targetLessonId,
+            ':new_id_self' => $targetLessonId,
         ]);
 
         // child_lesson_id olarak geçen satırlar
@@ -184,19 +151,22 @@ class LessonCombinationRepository extends BaseRepository
             "UPDATE lesson_combinations
                 SET child_lesson_id = :new_id
               WHERE child_lesson_id = :old_id
+                AND parent_lesson_id <> :new_id_self
                 AND NOT EXISTS (
+                    -- unique (child_lesson_id, type, semester, academic_year): hedef ders o türde zaten
+                    -- bir derse bağlıysa (üst ders farklı olsa da) satır taşınmaz, kaynakla birlikte silinir
                     SELECT 1 FROM (SELECT * FROM lesson_combinations) AS lc2
                      WHERE lc2.child_lesson_id  = :new_id2
-                       AND lc2.parent_lesson_id = lesson_combinations.parent_lesson_id
                        AND lc2.type             = lesson_combinations.type
                        AND lc2.semester         = lesson_combinations.semester
                        AND lc2.academic_year    = lesson_combinations.academic_year
                 )"
         );
         $stmt2->execute([
-            ':new_id'  => $targetLessonId,
-            ':old_id'  => $sourceLessonId,
-            ':new_id2' => $targetLessonId,
+            ':new_id'      => $targetLessonId,
+            ':old_id'      => $sourceLessonId,
+            ':new_id2'     => $targetLessonId,
+            ':new_id_self' => $targetLessonId,
         ]);
     }
 }

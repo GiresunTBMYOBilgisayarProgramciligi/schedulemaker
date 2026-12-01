@@ -2,6 +2,7 @@
 
 namespace Tests\Integration;
 
+use App\Enums\ExamType;
 use Tests\BaseTestCase;
 use App\Models\Lesson;
 
@@ -47,7 +48,7 @@ class LessonExamTotalSizeTest extends BaseTestCase
         $this->insert('lesson_combinations', [
             'parent_lesson_id' => $parentId,
             'child_lesson_id' => $childId,
-            'type' => 'exam',
+            'type' => ExamType::MIDTERM->value,
             'semester' => getSettingValue('semester'),
             'academic_year' => getSettingValue('academic_year'),
         ]);
@@ -62,7 +63,7 @@ class LessonExamTotalSizeTest extends BaseTestCase
     {
         $id = $this->createLesson(64);
 
-        $this->assertSame(64, $this->load($id)->getExamTotalSize());
+        $this->assertSame(64, $this->load($id)->getExamTotalSize(ExamType::MIDTERM->value));
     }
 
     public function testBirlestirilmisDersTumBagliDerslerinMevcuduToplar(): void
@@ -73,9 +74,9 @@ class LessonExamTotalSizeTest extends BaseTestCase
         $this->examLink($parent, $child1);
         $this->examLink($parent, $child2);
 
-        $this->assertSame(156, $this->load($parent)->getExamTotalSize());
+        $this->assertSame(156, $this->load($parent)->getExamTotalSize(ExamType::MIDTERM->value));
         // Alt ders de aynı toplam grubun parçası olarak aynı değeri vermeli
-        $this->assertSame(156, $this->load($child1)->getExamTotalSize());
+        $this->assertSame(156, $this->load($child1)->getExamTotalSize(ExamType::MIDTERM->value));
     }
 
     public function testAyniKodluDigerGruplarToplamaDahildir(): void
@@ -86,6 +87,6 @@ class LessonExamTotalSizeTest extends BaseTestCase
         $childOfB = $this->createLesson(20);
         $this->examLink($groupB, $childOfB);
 
-        $this->assertSame(64, $this->load($groupA)->getExamTotalSize());
+        $this->assertSame(64, $this->load($groupA)->getExamTotalSize(ExamType::MIDTERM->value));
     }
 }

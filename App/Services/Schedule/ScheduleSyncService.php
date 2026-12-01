@@ -40,19 +40,29 @@ class ScheduleSyncService extends BaseService
      * Gözetmen/derslik atamaları kopyalanmaz — ExamService::saveExamScheduleItems
      * zaten exam child'ların owner'larını da kaydeder.
      *
+     * Sınav birleştirmeleri sınav türüne ve döneme özel olduğundan yalnızca verilen
+     * sınav türlerinin, verilen dönem/akademik yıldaki programları kopyalanır.
+     *
      * @param Lesson $parentLesson
      * @param Lesson $childLesson
+     * @param ExamType[] $examTypes Kopyalanacak sınav türleri
+     * @param string $semester
+     * @param string $academicYear
      * @throws Exception
      */
-    public function syncExamChildFromParent(Lesson $parentLesson, Lesson $childLesson): void
+    public function syncExamChildFromParent(Lesson $parentLesson, Lesson $childLesson, array $examTypes, string $semester, string $academicYear): void
     {
-        $examTypes = ExamType::values();
+        if (empty($examTypes)) {
+            return;
+        }
 
-        // Parent'ın sınav schedule'larını bul
+        // Parent'ın ilgili sınav türlerindeki schedule'larını bul
         $parentExamSchedules = (new Schedule())->get()->where([
             'owner_type' => OwnerType::LESSON->value,
             'owner_id' => $parentLesson->id,
-            'type' => ['in' => $examTypes]
+            'type' => ['in' => array_map(fn(ExamType $t) => $t->value, $examTypes)],
+            'semester' => $semester,
+            'academic_year' => $academicYear,
         ])->with(['items'])->all();
 
         if (empty($parentExamSchedules)) {
@@ -94,6 +104,19 @@ class ScheduleSyncService extends BaseService
                     ];
 
                     $childSchedule = clone $this->scheduleRepo->findOrCreate($scheduleFilters);
+
+                    // Aynı slotta zaten kayıt varsa (ör. child üst dersle aynı program/yarıyılda; program başına tek
+                    // sınav kaydı tutulur — bkz. ExamScheduleService::saveExamScheduleItems) yeni kayıt oluşturulmaz.
+                    $existingSlotItem = (new ScheduleItem())->get()->where([
+                        'schedule_id' => $childSchedule->id,
+                        'day_index' => $item->day_index,
+                        'week_index' => $item->week_index,
+                        'start_time' => $item->start_time,
+                        'end_time' => $item->end_time,
+                    ])->first();
+                    if ($existingSlotItem) {
+                        continue;
+                    }
                     $affectedScheduleIds[] = (int) $childSchedule->id;
 
                     $newItem = new ScheduleItem();

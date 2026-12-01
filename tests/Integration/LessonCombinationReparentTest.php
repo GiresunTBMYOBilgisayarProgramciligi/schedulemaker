@@ -3,6 +3,7 @@
 namespace Tests\Integration;
 
 use Tests\BaseTestCase;
+use App\Enums\ExamType;
 use App\Models\Lesson;
 use App\Repositories\LessonCombinationRepository;
 
@@ -59,34 +60,74 @@ class LessonCombinationReparentTest extends BaseTestCase
         return (int)$stmt->fetchColumn();
     }
 
-    public function testReparentExamChildMovesOnlyExamLink(): void
+    public function testReparentChildrenOfMovesOnlyGivenTypes(): void
     {
         $oldParent = $this->createLesson('OLD');
         $newParent = $this->createLesson('NEW');
         $grandChild = $this->createLesson('GC');
 
-        $examLink = $this->createLink($oldParent, $grandChild, 'exam');
+        $midtermLink = $this->createLink($oldParent, $grandChild, ExamType::MIDTERM->value);
+        $finalLink = $this->createLink($oldParent, $grandChild, ExamType::FINAL->value);
         $lessonLink = $this->createLink($oldParent, $grandChild, 'lesson');
 
-        (new LessonCombinationRepository())->reparentExamChild($grandChild, $newParent, getSettingValue('semester'), getSettingValue('academic_year'));
+        $moved = (new LessonCombinationRepository())->reparentChildrenOf($oldParent, [ExamType::MIDTERM->value => $newParent], getSettingValue('semester'), getSettingValue('academic_year'));
 
-        $this->assertSame($newParent, $this->parentOf($examLink));
+        $this->assertSame([ExamType::MIDTERM->value => [$grandChild]], $moved);
+        $this->assertSame($newParent, $this->parentOf($midtermLink));
+        $this->assertSame($oldParent, $this->parentOf($finalLink), 'Diğer sınav türündeki bağlantı taşınmamalı');
         $this->assertSame($oldParent, $this->parentOf($lessonLink));
     }
 
-    public function testReparentChildMovesAllLinks(): void
+    public function testExamLinksAreScopedByExamType(): void
+    {
+        $parent = $this->createLesson('P');
+        $child = $this->createLesson('C');
+        $this->createLink($parent, $child, ExamType::MIDTERM->value);
+
+        $lesson = (new Lesson())->find($child);
+        $this->assertSame($parent, $lesson->getExamRootLessonId(ExamType::MIDTERM->value));
+        $this->assertSame($child, $lesson->getExamRootLessonId(ExamType::FINAL->value), 'Vizede bağlı ders finalde bağımsız olmalı');
+
+        (new LessonCombinationRepository())->deleteExamLink($child, ExamType::FINAL, getSettingValue('semester'), getSettingValue('academic_year'));
+        $this->assertSame($parent, (new Lesson())->find($child)->getExamRootLessonId(ExamType::MIDTERM->value), 'Final bağlantısını kaldırmak vize bağlantısını bozmamalı');
+    }
+
+    public function testReparentChildrenOfLeavesLinksToOtherParentsUntouched(): void
     {
         $oldParent = $this->createLesson('OLD');
-        $newParent = $this->createLesson('NEW');
+        $otherParent = $this->createLesson('OTH');
+        $newRoot = $this->createLesson('NEW');
         $grandChild = $this->createLesson('GC');
 
-        $examLink = $this->createLink($oldParent, $grandChild, 'exam');
         $lessonLink = $this->createLink($oldParent, $grandChild, 'lesson');
+        // Alt dersin final bağlantısı eski üst derse değil başka bir derse gidiyor
+        $finalLink = $this->createLink($otherParent, $grandChild, ExamType::FINAL->value);
 
-        (new LessonCombinationRepository())->reparentChild($grandChild, $newParent, getSettingValue('semester'), getSettingValue('academic_year'));
+        (new LessonCombinationRepository())->reparentChildrenOf($oldParent, ['lesson' => $newRoot, ExamType::FINAL->value => $newRoot], getSettingValue('semester'), getSettingValue('academic_year'));
 
-        $this->assertSame($newParent, $this->parentOf($examLink));
-        $this->assertSame($newParent, $this->parentOf($lessonLink));
+        $this->assertSame($newRoot, $this->parentOf($lessonLink));
+        $this->assertSame($otherParent, $this->parentOf($finalLink), 'Başka üst derse giden bağlantı taşınmamalı');
+    }
+
+    public function testTransferCombinationsSkipsRowsViolatingUniqueKey(): void
+    {
+        $source = $this->createLesson('SRC');
+        $target = $this->createLesson('TRG');
+        $parentA = $this->createLesson('PA');
+        $parentB = $this->createLesson('PB');
+
+        // Hedef ders finalde zaten başka bir derse bağlı; kaynağın final bağlantısı taşınamaz (unique)
+        $this->createLink($parentA, $target, ExamType::FINAL->value);
+        $sourceFinal = $this->createLink($parentB, $source, ExamType::FINAL->value);
+        $sourceMidterm = $this->createLink($parentB, $source, ExamType::MIDTERM->value);
+
+        (new LessonCombinationRepository())->transferCombinations($source, $target);
+
+        $stmt = $this->getDb()->prepare("SELECT child_lesson_id FROM lesson_combinations WHERE id = ?");
+        $stmt->execute([$sourceFinal]);
+        $this->assertSame($source, (int) $stmt->fetchColumn(), 'Çakışan satır taşınmamalı');
+        $stmt->execute([$sourceMidterm]);
+        $this->assertSame($target, (int) $stmt->fetchColumn(), 'Çakışmayan tür taşınmalı');
     }
 
     public function testGetExamLinkedLessonIdsReturnsAllChildren(): void
@@ -95,14 +136,14 @@ class LessonCombinationReparentTest extends BaseTestCase
         $children = [];
         for ($i = 0; $i < 3; $i++) {
             $children[] = $child = $this->createLesson('C' . $i);
-            $this->createLink($parent, $child, 'exam');
+            $this->createLink($parent, $child, ExamType::MIDTERM->value);
         }
 
         $expected = array_merge([$parent], $children);
         sort($expected);
 
         foreach ([$parent, $children[0]] as $lessonId) {
-            $ids = (new Lesson())->find($lessonId)->getExamLinkedLessonIds();
+            $ids = (new Lesson())->find($lessonId)->getExamLinkedLessonIds(ExamType::MIDTERM->value);
             sort($ids);
             $this->assertSame($expected, array_map('intval', $ids));
         }

@@ -29,7 +29,7 @@ class ExamAnalysisService
 
     /**
      * Aynı programda farklı sınıf düzeylerinin sınavlarından zamanı çakışanları bulur
-     * (bkz. AdjacentClassOverlapRule). Sınav birleştirmesiyle (lesson_combinations, type=exam) bağlı
+     * (bkz. AdjacentClassOverlapRule). Sınav birleştirmesiyle (lesson_combinations, aynı sınav türü) bağlı
      * dersler aynı sınav sayılır, çakışma sayılmaz.
      *
      * @param int[]|null $programIds Verilirse yalnızca bu programlar; null ise tüm programlar
@@ -38,7 +38,7 @@ class ExamAnalysisService
     public function classOverlaps(ExamType $type, string $semester, string $academicYear, ?array $programIds = null): array
     {
         $items = $this->loadProgramItems($type, $semester, $academicYear, $programIds);
-        $rootOf = $this->examRoots($semester, $academicYear);
+        $rootOf = $this->examRoots($type, $semester, $academicYear);
         $lessons = $this->lessonsById(array_column($items, 'lesson_id'));
 
         // Çakışma yalnızca aynı programın aynı gün ve haftadaki sınavları arasında aranır
@@ -169,13 +169,13 @@ class ExamAnalysisService
         $lessonCount = 0;
         $counts = ['unplaced' => 0, 'partial' => 0];
         $byProgram = [];
-        foreach ($this->examLessons(array_keys($lecturers), $programIds, $semester, $academicYear) as $lesson) {
+        foreach ($this->examLessons(array_keys($lecturers), $programIds, $type, $semester, $academicYear) as $lesson) {
             $lessonCount++;
             if ($lesson->IsScheduleComplete($type->value, $semester, $academicYear)) {
                 continue;
             }
 
-            $row = $this->incompleteLessonRow($lesson, $lecturers, $semester, $academicYear);
+            $row = $this->incompleteLessonRow($lesson, $lecturers, $type, $semester, $academicYear);
             $counts[$row['status']]++;
             $byProgram[(int) $lesson->program_id][] = $row;
         }
@@ -225,7 +225,7 @@ class ExamAnalysisService
      * @param int[]|null $programIds
      * @return Lesson[]
      */
-    private function examLessons(array $lessonIds, ?array $programIds, string $semester, string $academicYear): array
+    private function examLessons(array $lessonIds, ?array $programIds, ExamType $type, string $semester, string $academicYear): array
     {
         if ($lessonIds === [] || $programIds === []) {
             return [];
@@ -240,7 +240,7 @@ class ExamAnalysisService
         $lessons = [];
         /** @var Lesson $lesson */
         foreach ((new Lesson())->get()->where($filters)->all() as $lesson) {
-            if ($lesson->getExamRootLessonId($semester, $academicYear) !== (int) $lesson->id) {
+            if ($lesson->getExamRootLessonId($type->value, $semester, $academicYear) !== (int) $lesson->id) {
                 continue;
             }
             if ($lesson->group_no > 0) {
@@ -261,12 +261,12 @@ class ExamAnalysisService
      *
      * @param array<int, string[]> $lecturers ders kimliği => öğretim elemanı adları
      */
-    private function incompleteLessonRow(Lesson $lesson, array $lecturers, string $semester, string $academicYear): array
+    private function incompleteLessonRow(Lesson $lesson, array $lecturers, ExamType $type, string $semester, string $academicYear): array
     {
         // IsScheduleComplete tarafından hesaplanan yerleşen kapasite ve kalan mevcut
         $placed = (int) $lesson->placed_size;
         $remaining = (int) $lesson->remaining_size;
-        $linkedIds = $lesson->getExamAllLinkedLessonIds($semester, $academicYear);
+        $linkedIds = $lesson->getExamAllLinkedLessonIds($type->value, $semester, $academicYear);
 
         // Grup üyeleri (kendisi dahil) ve sınav birleştirmesiyle bağlı diğer dersler
         $memberIds = array_map(fn($member) => (int) $member->id, $lesson->getExamGroupLessons());
@@ -368,14 +368,14 @@ class ExamAnalysisService
     }
 
     /**
-     * Sınav birleştirmesi: alt ders kimliği => üst ders kimliği (aynı sınav sayılır).
+     * Verilen sınav türündeki sınav birleştirmesi: alt ders kimliği => üst ders kimliği (aynı sınav sayılır).
      *
      * @return array<int, int>
      */
-    private function examRoots(string $semester, string $academicYear): array
+    private function examRoots(ExamType $type, string $semester, string $academicYear): array
     {
-        $stmt = $this->db->prepare("SELECT parent_lesson_id, child_lesson_id FROM lesson_combinations WHERE type = 'exam' AND semester = ? AND academic_year = ?");
-        $stmt->execute([$semester, $academicYear]);
+        $stmt = $this->db->prepare("SELECT parent_lesson_id, child_lesson_id FROM lesson_combinations WHERE type = ? AND semester = ? AND academic_year = ?");
+        $stmt->execute([$type->value, $semester, $academicYear]);
 
         $roots = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {

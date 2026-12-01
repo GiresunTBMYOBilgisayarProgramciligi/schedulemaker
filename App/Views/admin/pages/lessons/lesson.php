@@ -5,10 +5,25 @@
  * @var string $scheduleHTML
  * @var array $combineLessonList
  * @var array $examCombineLessonList
+ * @var array $examCombinations ['parents' => [id => ['lesson', 'examTypes']], 'children' => [...]]
  */
 
+use App\Enums\ExamType;
 use App\Models\Lesson;
 use App\Core\Gate;
+
+/**
+ * Bağlantı rozetleri: ders bağlantısı tek rozet, sınav bağlantıları sınav türü başına ayrı rozet.
+ * Sınav birleştirmesi sınav türüne özel olduğundan her rozet yalnızca o türün bağlantısını kaldırır.
+ */
+$lessonLinkBadge = fn() => [
+    'label' => 'Ders', 'class' => 'bg-primary', 'action' => '/ajax/deleteParentLesson',
+    'title' => 'Ders bağlantısını kaldır', 'exam_type' => null,
+];
+$examLinkBadge = fn(ExamType $examType) => [
+    'label' => $examType->label(), 'class' => 'bg-info', 'action' => '/ajax/deleteExamParentLesson',
+    'title' => $examType->label() . ' sınav bağlantısını kaldır', 'exam_type' => $examType->value,
+];
 
 ?>
 <!--begin::App Main-->
@@ -102,91 +117,64 @@ use App\Core\Gate;
                                 <dd class="col-sm-4"><?= $lesson->size ?></dd>
 
                                 <?php
-                                // ── Bağlı Olduğu Ders (parent_lesson_id + exam_parent_lesson_id) ──
+                                // ── Bağlı Olduğu Ders (ders bağlantısı + sınav türü bazında sınav bağlantıları) ──
+                                // Bağlantı kaldırılırken her zaman alt dersin (child) id'si gönderilir.
                                 $parentLinks = [];
                                 if ($lesson->parentLesson) {
                                     $parentLinks[$lesson->parentLesson->id] = [
                                         'lesson' => $lesson->parentLesson,
-                                        'types' => ['lesson'],
-                                        'actions' => ['lesson' => '/ajax/deleteParentLesson']
+                                        'childId' => $lesson->id,
+                                        'badges' => [$lessonLinkBadge()],
                                     ];
                                 }
-                                if ($lesson->examParentLesson) {
-                                    $epId = $lesson->examParentLesson->id;
-                                    if (isset($parentLinks[$epId])) {
-                                        // Aynı ders hem ders hem sınav parent'ı — iki badge göster
-                                        $parentLinks[$epId]['types'][] = 'exam';
-                                        $parentLinks[$epId]['actions']['exam'] = '/ajax/deleteExamParentLesson';
-                                    } else {
-                                        $parentLinks[$epId] = [
-                                            'lesson' => $lesson->examParentLesson,
-                                            'types' => ['exam'],
-                                            'actions' => ['exam' => '/ajax/deleteExamParentLesson']
-                                        ];
+                                // Gruplu derslerde sınav bağlantısı ilk grupta tutulur; kaldırma ilk grubun id'si ile yapılır
+                                $examLinkOwnerId = (int) ($examCombinations['lessonId'] ?? $lesson->id);
+                                foreach ($examCombinations['parents'] ?? [] as $parentId => $link) {
+                                    if (isset($parentLinks[$parentId]) && $examLinkOwnerId !== (int) $lesson->id) {
+                                        // Ders bağı bu grupta, sınav bağı ilk grupta: farklı id ile kaldırıldıkları için ayrı satır
+                                        $parentId .= '-exam';
+                                    }
+                                    $parentLinks[$parentId] ??= ['lesson' => $link['lesson'], 'childId' => $examLinkOwnerId, 'badges' => []];
+                                    foreach ($link['examTypes'] as $examType) {
+                                        $parentLinks[$parentId]['badges'][] = $examLinkBadge($examType);
                                     }
                                 }
-                                if (!empty($parentLinks)):
-                                ?>
-                                    <dt class="col-sm-2">Bağlı Olduğu Ders</dt>
-                                    <dd class="col-sm-4 p-0">
-                                        <ul class="list-group list-group-flush">
-                                            <?php foreach ($parentLinks as $pl): ?>
-                                                <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
-                                                    <a href="/admin/lesson/<?= $pl['lesson']->id ?>"
-                                                        class="link-dark link-underline-opacity-0">
-                                                        <?= $pl['lesson']->getFullName(addCode: true, addProgram: true) ?>
-                                                    </a>
-                                                    <?php foreach ($pl['types'] as $t): ?>
-                                                        <form action="<?= $pl['actions'][$t] ?>" method="post"
-                                                            class="d-inline ajaxDeleteParentLesson" title="<?= $t === 'exam' ? 'Sınav bağlantısını kaldır' : 'Ders bağlantısını kaldır' ?>">
-                                                            <input type="hidden" name="id" value="<?= $lesson->id ?>">
-                                                            <button type="submit"
-                                                                class="badge <?= $t === 'exam' ? 'bg-info' : 'bg-primary' ?> border-0"
-                                                                style="cursor:pointer;">
-                                                                <?= $t === 'exam' ? 'Sınav' : 'Ders' ?>
-                                                                <i class="bi bi-x-circle"></i>
-                                                            </button>
-                                                        </form>
-                                                    <?php endforeach; ?>
-                                                </li>
-                                            <?php endforeach; ?>
-                                        </ul>
-                                    </dd>
-                                <?php endif; ?>
-                                <?php
-                                // ── Bağlı Dersler (childLessons + examChildLessons) ──
+
+                                // ── Bağlı Dersler (ders bağlantısı + sınav türü bazında sınav bağlantıları) ──
                                 $childLinks = [];
                                 foreach ($lesson->childLessons ?? [] as $child) {
-                                    $childLinks[$child->id] = ['lesson' => $child, 'types' => ['lesson'], 'actions' => ['lesson' => '/ajax/deleteParentLesson']];
+                                    $childLinks[$child->id] = ['lesson' => $child, 'childId' => $child->id, 'badges' => [$lessonLinkBadge()]];
                                 }
-                                foreach ($lesson->examChildLessons ?? [] as $examChild) {
-                                    if (isset($childLinks[$examChild->id])) {
-                                        // Hem ders hem sınav bağlantısı var
-                                        $childLinks[$examChild->id]['types'][] = 'exam';
-                                        $childLinks[$examChild->id]['actions']['exam'] = '/ajax/deleteExamParentLesson';
-                                    } else {
-                                        $childLinks[$examChild->id] = ['lesson' => $examChild, 'types' => ['exam'], 'actions' => ['exam' => '/ajax/deleteExamParentLesson']];
+                                foreach ($examCombinations['children'] ?? [] as $childId => $link) {
+                                    $childLinks[$childId] ??= ['lesson' => $link['lesson'], 'childId' => $childId, 'badges' => []];
+                                    foreach ($link['examTypes'] as $examType) {
+                                        $childLinks[$childId]['badges'][] = $examLinkBadge($examType);
                                     }
                                 }
-                                if (!empty($childLinks)):
+
+                                foreach (['Bağlı Olduğu Ders' => $parentLinks, 'Bağlı Dersler' => $childLinks] as $linkTitle => $links):
+                                    if (empty($links)) continue;
                                 ?>
-                                    <dt class="col-sm-2">Bağlı Dersler</dt>
+                                    <dt class="col-sm-2"><?= $linkTitle ?></dt>
                                     <dd class="col-sm-4 p-0">
                                         <ul class="list-group list-group-flush">
-                                            <?php foreach ($childLinks as $cl): ?>
+                                            <?php foreach ($links as $link): ?>
                                                 <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
-                                                    <a href="/admin/lesson/<?= $cl['lesson']->id ?>"
+                                                    <a href="/admin/lesson/<?= $link['lesson']->id ?>"
                                                         class="link-dark link-underline-opacity-0">
-                                                        <?= $cl['lesson']->getFullName(addCode: true, addProgram: true) ?>
+                                                        <?= $link['lesson']->getFullName(addCode: true, addProgram: true) ?>
                                                     </a>
-                                                    <?php foreach ($cl['types'] as $t): ?>
-                                                        <form action="<?= $cl['actions'][$t] ?>" method="post"
-                                                            class="d-inline ajaxDeleteParentLesson" title="<?= $t === 'exam' ? 'Sınav bağlantısını kaldır' : 'Ders bağlantısını kaldır' ?>">
-                                                            <input type="hidden" name="id" value="<?= $cl['lesson']->id ?>">
+                                                    <?php foreach ($link['badges'] as $badge): ?>
+                                                        <form action="<?= $badge['action'] ?>" method="post"
+                                                            class="d-inline ajaxDeleteParentLesson" title="<?= e($badge['title']) ?>">
+                                                            <input type="hidden" name="id" value="<?= $link['childId'] ?>">
+                                                            <?php if ($badge['exam_type']): ?>
+                                                                <input type="hidden" name="exam_type" value="<?= $badge['exam_type'] ?>">
+                                                            <?php endif; ?>
                                                             <button type="submit"
-                                                                class="badge <?= $t === 'exam' ? 'bg-info' : 'bg-primary' ?> border-0"
+                                                                class="badge <?= $badge['class'] ?> border-0"
                                                                 style="cursor:pointer;">
-                                                                <?= $t === 'exam' ? 'Sınav' : 'Ders' ?>
+                                                                <?= e($badge['label']) ?>
                                                                 <i class="bi bi-x-circle"></i>
                                                             </button>
                                                         </form>
@@ -195,7 +183,7 @@ use App\Core\Gate;
                                             <?php endforeach; ?>
                                         </ul>
                                     </dd>
-                                <?php endif; ?>
+                                <?php endforeach; ?>
                             </dl>
                         </div>
                         <div class="card-footer text-end">
@@ -462,6 +450,18 @@ use App\Core\Gate;
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="combine_exam_type" class="form-label">Sınav Türü</label>
+                        <select class="form-select" name="exam_type" id="combine_exam_type" required>
+                            <?php foreach (ExamType::cases() as $examType): ?>
+                                <option value="<?= $examType->value ?>"><?= $examType->label() ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="form-text">
+                            Birleştirme yalnızca seçilen sınav türü için yapılır. Örneğin ara sınavda birleştirilen dersler
+                            final sınavında ayrı kalır; diğer sınav türlerinin programı etkilenmez.
+                        </div>
+                    </div>
                     <div class="accordion" id="accordionCombineExamLesson">
                         <div class="accordion-item">
                             <h2 class="accordion-header" id="headingExamOne">
@@ -474,7 +474,7 @@ use App\Core\Gate;
                                 data-bs-parent="#accordionCombineExamLesson">
                                 <div class="accordion-body">
                                     <p>
-                                        Bu dersi başka bir derse bağladığınızda bu dersin sınav programını düzenleyemezsiniz. Bu ders sınav programında bağlandığı ders ile aynı saate otomatik olarak eklenir.
+                                        Bu dersi başka bir derse bağladığınızda bu dersin seçilen sınav türündeki programını düzenleyemezsiniz. Bu ders o sınav programında bağlandığı ders ile aynı saate otomatik olarak eklenir.
                                     </p>
                                     <label for="exam_parent_lesson_select" class="form-label">Birleştirilecek Ders</label>
                                     <select class="tom-select" name="parent_lesson_id" id="exam_parent_lesson_select"
@@ -484,8 +484,7 @@ use App\Core\Gate;
                                         $programName = "";
                                         /** @var Lesson $examCombineLesson */
                                         foreach ($examCombineLessonList as $examCombineLesson):
-                                            // Zaten sınav birleştirilmiş dersleri atla
-                                            if (!empty($examCombineLesson->examParentLesson)) continue;
+                                            // Sınav türüne göre zaten bağlı olan dersler birleştirme sırasında kontrol edilir
                                             // Kendisini atla
                                             if ($examCombineLesson->id === $lesson->id) continue;
                                             if ($programName != ($examCombineLesson->program->name ?? '')) {
@@ -511,7 +510,7 @@ use App\Core\Gate;
                                 data-bs-parent="#accordionCombineExamLesson">
                                 <div class="accordion-body">
                                     <p>
-                                        Bu derse bağlanan derslerin sınav programı düzenlenemez. Bağlı dersler sınav programında bu ders ile aynı saate otomatik olarak eklenir.
+                                        Bu derse bağlanan derslerin seçilen sınav türündeki programı düzenlenemez. Bağlı dersler o sınav programında bu ders ile aynı saate otomatik olarak eklenir.
                                     </p>
                                     <input type="hidden" name="lesson_id" value="<?= $lesson->id ?>">
                                     <label for="exam_child_lesson_select2" class="form-label">Birleştirilecek Ders</label>
@@ -521,7 +520,6 @@ use App\Core\Gate;
                                         <?php
                                         $programName = "";
                                         foreach ($examCombineLessonList as $examCombineLesson):
-                                            if (!empty($examCombineLesson->examParentLesson)) continue;
                                             if ($examCombineLesson->id === $lesson->id) continue;
                                             if ($programName != ($examCombineLesson->program->name ?? '')) {
                                                 $programName = $examCombineLesson->program->name ?? '';

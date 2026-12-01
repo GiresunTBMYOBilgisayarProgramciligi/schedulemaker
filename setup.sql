@@ -173,7 +173,7 @@ create table if not exists lesson_combinations
     id INT AUTO_INCREMENT PRIMARY KEY,
     parent_lesson_id INT NOT NULL,
     child_lesson_id INT NOT NULL,
-    type ENUM('lesson', 'exam') NOT NULL,
+    type ENUM('lesson', 'midterm-exam', 'final-exam', 'makeup-exam') NOT NULL, -- 'lesson' veya ExamType değeri
     semester ENUM('Güz', 'Bahar', 'Yaz') NOT NULL,
     academic_year VARCHAR(12) NOT NULL,
     CONSTRAINT fk_lc_parent_lesson_id FOREIGN KEY (parent_lesson_id) REFERENCES lessons(id) ON DELETE CASCADE,

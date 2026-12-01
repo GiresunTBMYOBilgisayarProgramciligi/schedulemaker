@@ -532,7 +532,11 @@ class AdminPageController extends Controller
             ),
             'combineLessonList' => (new LessonRepository())->getCombineLessonList($lesson->lecturer?->id, $lesson->id, getSettingValue('semester'), getSettingValue('academic_year')),
 
+            // "Sınav Birleştir" modalındaki seçilebilir dersler (aday liste)
             'examCombineLessonList' => (new LessonRepository())->getExamCombineLessonList($lesson->id, getSettingValue('semester'), getSettingValue('academic_year')),
+            // Dersin mevcut sınav bağlantıları, sınav türüne göre: ['parents' => ..., 'children' => ...]
+            // (eski examParentLesson / examChildLessons gösteriminin yerine)
+            'examCombinations' => (new LessonRepository())->getExamCombinationsByType($lesson->id, getSettingValue('semester'), getSettingValue('academic_year')),
         ];
     }
 

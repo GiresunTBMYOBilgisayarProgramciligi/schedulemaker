@@ -4,6 +4,7 @@ namespace App\Validators;
 
 use App\Exceptions\ValidationException;
 use App\DTOs\CombineExamLessonDTO;
+use App\Enums\ExamType;
 
 class CombineExamLessonValidator extends BaseValidator
 {
@@ -22,6 +23,10 @@ class CombineExamLessonValidator extends BaseValidator
 
         if (empty($data['child_lesson_id']) || !is_numeric($data['child_lesson_id']) || $data['child_lesson_id'] <= 0) {
             $errors['child_lesson_id'] = 'Bağlanacak ders belirtilmemiş veya geçersiz.';
+        }
+
+        if (empty($data['exam_type']) || !is_string($data['exam_type']) || !ExamType::isExamType($data['exam_type'])) {
+            $errors['exam_type'] = 'Sınav türü (Ara Sınav, Final, Bütünleme) seçilmelidir.';
         }
 
         if (isset($data['semester']) && !in_array($data['semester'], ['Güz', 'Bahar', 'Yaz'])) {

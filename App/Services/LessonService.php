@@ -14,6 +14,7 @@ use App\Models\Schedule;
 use App\Models\ScheduleItem;
 use App\Services\Schedule\ScheduleService;
 use App\Services\Schedule\ScheduleSyncService;
+use App\Services\Schedule\ExamScheduleService;
 use App\Services\Schedule\ConflictService;
 use App\Core\Database;
 use App\DTOs\CombineLessonDTO;
@@ -27,6 +28,7 @@ use App\Repositories\LessonRepository;
 use App\Repositories\ProgramRepository;
 use App\Repositories\LessonAssignmentRepository;
 use App\Repositories\LessonCombinationRepository;
+use App\Models\LessonCombination;
 use App\Core\Gate;
 use App\DTOs\LessonDTO;
 use App\DTOs\BulkDeleteDTO;
@@ -237,8 +239,9 @@ class LessonService extends BaseService
      * Yapılan işlemler (tek transaction içinde):
      *  1. Çakışan kaydın scalar alanları kaynaktan güncellenir.
      *  2. Kaynak derse ait lesson_assignment'lar çakışan derse upsert edilir.
-     *  3. Kaynak dersi referans eden lesson_combination satırları çakışan id'sine taşınır.
-     *  4. Kaynak dersin schedule kayıtları silinir, ardından kaynak ders silinir.
+     *  3. Kaynak dersin birleşik/gruplu sınavlardaki payı ayrılır (diğer derslerin sınavı korunur).
+     *  4. Kaynak dersi referans eden lesson_combination satırları çakışan id'sine taşınır.
+     *  5. Kaynak dersin kalan schedule kayıtları silinir, ardından kaynak ders silinir.
      *
      * @param Lesson $source     Taşınmak istenen (kaynak) ders
      * @param Lesson $conflicting Hedef programda zaten var olan (çakışan) ders
@@ -275,11 +278,16 @@ class LessonService extends BaseService
                 );
             }
 
-            // 3. lesson_combinations: kaynak dersi referans eden satırları çakışan derse yönlendir
+            // 3. Kaynak dersin birleşik/gruplu sınavlardaki payını ayır (diğer derslerin sınavı korunur).
+            //    Bağlantılar henüz taşınmadan çağrılmalı: kapsam mevcut bağlantılardan hesaplanır; aksi halde
+            //    kaynak tek başına sayılır ve wipe kardeş kayıtlarla birleşik sınavın tamamını siler.
+            (new ExamScheduleService())->releaseLessonExamsBeforeDelete($source);
+
+            // 4. lesson_combinations: kaynak dersi referans eden kalan satırları çakışan derse yönlendir
             //    (CASCADE DELETE devreye girmeden önce yapılmalı)
             (new LessonCombinationRepository())->transferCombinations($source->id, $conflicting->id);
 
-            // 4. Kaynak dersin schedule kayıtlarını temizle ve kaynağı sil
+            // 5. Kalan schedule kayıtlarını temizle ve kaynağı sil
             $this->scheduleService->wipeResourceSchedules('lesson', $source->id);
             $source->delete();
         });
@@ -314,10 +322,14 @@ class LessonService extends BaseService
 
         try {
             Database::transaction(function () use ($lesson) {
-                // 1. Derse ait tüm schedule (program) kayıtlarını temizle
+                // 1. Ders birleşik veya gruplu bir sınavın parçasıysa önce yalnızca kendi payı ayrılır; aksi halde
+                //    kardeş kayıt silme birleşik sınavın tamamını (üst ders, diğer gruplar dahil) silerdi (#140)
+                (new ExamScheduleService())->releaseLessonExamsBeforeDelete($lesson);
+
+                // 2. Derse ait kalan tüm schedule (program) kayıtlarını temizle
                 $this->scheduleService->wipeResourceSchedules('lesson', $lesson->id);
 
-                // 2. Dersi sil
+                // 3. Dersi sil
                 $lesson->delete();
             });
 
@@ -340,8 +352,9 @@ class LessonService extends BaseService
      * @param CombineLessonDTO $dto
      * @throws Exception
      */
-    public function combineLesson(CombineLessonDTO $dto): void
+    public function combineLesson(CombineLessonDTO $dto): array
     {
+        $warnings = [];
         $parentLessonId = $dto->parentId;
         $childLessonId = $dto->childId;
         $slotsToSkip = $dto->getParsedItemsToRemove();
@@ -351,30 +364,23 @@ class LessonService extends BaseService
             'child_id' => $childLessonId,
         ]));
 
-        Database::transaction(function () use ($parentLessonId, $childLessonId, $slotsToSkip, $dto) {
-            /** @var Lesson $parentLesson */
-            $parentLesson = (new Lesson())
-                ->where(['id' => $parentLessonId])
+        Database::transaction(function () use ($parentLessonId, $childLessonId, $slotsToSkip, $dto, &$warnings) {
+            // İlişkiler işlem yapılan dönem için yüklenir (sistem ayarındaki dönem farklı olabilir)
+            $termOptions = ['semester' => $dto->semester, 'academic_year' => $dto->academicYear];
+            $loadLesson = fn(int $id): ?Lesson => (new Lesson())
+                ->where(['id' => $id])
                 ->with([
-                    'parentLesson' => ['with' => ['program']],
-                    'childLessons',
+                    'parentLesson' => $termOptions + ['with' => ['program']],
+                    'childLessons' => $termOptions,
                     'program',
-                    'lecturer' => ['semester' => $dto->semester, 'academic_year' => $dto->academicYear]
+                    'lecturer' => $termOptions
                 ])
-                ->first()
-                ?: throw new Exception("Birleştirilecek üst ders bulunamadı");
+                ->first();
 
+            /** @var Lesson $parentLesson */
+            $parentLesson = $loadLesson($parentLessonId) ?: throw new Exception("Birleştirilecek üst ders bulunamadı");
             /** @var Lesson $childLesson */
-            $childLesson = (new Lesson())
-                ->where(['id' => $childLessonId])
-                ->with([
-                    'parentLesson' => ['with' => ['program']],
-                    'childLessons',
-                    'program',
-                    'lecturer' => ['semester' => $dto->semester, 'academic_year' => $dto->academicYear]
-                ])
-                ->first()
-                ?: throw new Exception("Birleştirilecek ders bulunamadı");
+            $childLesson = $loadLesson($childLessonId) ?: throw new Exception("Birleştirilecek ders bulunamadı");
 
             // Kendine bağlama kontrolü
             if ($parentLessonId === $childLessonId) {
@@ -391,10 +397,64 @@ class LessonService extends BaseService
                 );
             }
 
-            // Eğer parent kendisi de bir child'sa gerçek ebeveyni kullan
+            // Eğer parent kendisi de bir child'sa gerçek ebeveyni kullan (üst dersin üst dersi olamaz).
+            // Kök ders aynı ilişkilerle yeniden yüklenir (alt dersleri, hocası).
             if ($parentLesson->parentLesson) {
-                $parentLesson = $parentLesson->parentLesson
+                $requestedParent = $parentLesson;
+                $parentLesson = $loadLesson((int) $parentLesson->parentLesson->id)
                     ?: throw new Exception("Bağlanmak istenilen dersin üst ebeveyni bulunamadı");
+                $warnings[] = $this->rootRedirectWarning($requestedParent, $parentLesson, $childLesson, 'ders');
+            }
+            if ((int) $parentLesson->id === (int) $childLesson->id) {
+                throw new Exception("Bir ders kendisiyle birleştirilemez.");
+            }
+
+            // Sınav birleştirmeleri gruplu derslerde her zaman ilk grupta tutulur (bkz. combineExamLesson,
+            // Lesson::getExamScope). Ders bağı seçilen gruplar arasında, sınav bağları ilk gruplar arasında kurulur.
+            $parentExam = $parentLesson->getExamGroupLessons()[0];
+            $childExam = $childLesson->getExamGroupLessons()[0];
+            // Aynı dersin iki grubu birleştiriliyorsa sınavları zaten ortaktır; sınav bağı kurulmaz.
+            $sameExamGroup = (int) $parentExam->id === (int) $childExam->id;
+
+            // Ders birleştirme her sınav türü için de sınav bağlantısı kurar. Üst ders o türde başka bir
+            // derse sınav bağlantısıyla bağlıysa (zincir oluşmaması için) child o türün kök dersine bağlanır.
+            $examRoots = [];
+            foreach ($sameExamGroup ? [] : ExamType::cases() as $examType) {
+                $rootId = $parentExam->getExamRootLessonId($examType->value, $dto->semester, $dto->academicYear);
+                if ($rootId === (int) $childExam->id) {
+                    throw new Exception(
+                        $parentLesson->getFullName(addCode: true, addProgram: true) . " " . $examType->label()
+                        . " programında zaten " . $childLesson->getFullName(addCode: true, addProgram: true)
+                        . " dersine bağlı. Ders birleştirmeden önce bu sınav bağlantısını kaldırın."
+                    );
+                }
+                if ($rootId !== (int) $parentExam->id) {
+                    $root = (new Lesson())->where(['id' => $rootId])->with(['program'])->first();
+                    if ($root) {
+                        $warnings[] = $examType->label() . ": " . $this->rootRedirectWarning($parentLesson, $root, $childLesson, 'sınav');
+                    }
+                }
+                $examRoots[$examType->value] = $rootId;
+            }
+
+            // Child (ilk grubu) bir sınav türünde zaten bir derse bağlıysa: aynı köke bağlıysa o tür atlanır,
+            // farklı bir derse bağlıysa önce o bağlantı kaldırılmalıdır (unique kısıtı).
+            $existingExamLinks = $sameExamGroup ? [] : (new LessonCombination())->get()->where([
+                'child_lesson_id' => $childExam->id,
+                'type' => ['in' => ExamType::values()],
+                'semester' => $dto->semester,
+                'academic_year' => $dto->academicYear,
+            ])->all();
+            foreach ($existingExamLinks as $existingLink) {
+                if ((int) $existingLink->parent_lesson_id === $examRoots[$existingLink->type]) {
+                    unset($examRoots[$existingLink->type]);
+                    continue;
+                }
+                throw new Exception(
+                    $childExam->getFullName(addCode: true, addProgram: true)
+                    . " " . (ExamType::tryFrom($existingLink->type)?->label() ?? 'sınav')
+                    . " programında başka bir derse bağlı. Ders birleştirmeden önce sınav bağlantısını kaldırın."
+                );
             }
 
             // Saat kontrolü
@@ -410,45 +470,98 @@ class LessonService extends BaseService
                 $this->validateCombinationSlots($parentLesson, $grandChild, $slotsToSkip, $dto->semester, $dto->academicYear);
             }
 
-            // Child'ın mevcut schedule'larını sil (bağlamadan ÖNCE — parent korunur)
-            $this->scheduleService->wipeResourceSchedules('lesson', $childLesson->id);
-
-            // Bağlantıyı kur (ders + sınav birleştirme)
-            $combinationRepo = new LessonCombinationRepository();
-            $combinationRepo->createLessonAndExamLink(
-                $parentLesson->id,
-                $childLesson->id,
-                $dto->semester,
-                $dto->academicYear
-            );
-
-            // Child'ın alt child'larını da parent'a bağla
-            $reparentedChildren = [];
+            // Bu dönemin programlarını sil (bağlamadan ÖNCE — parent korunur): child'ın ders programı ve
+            // bağlanacak türlerde child'ın (ilk grup) sınav programı. Sınav kayıtları kardeşleriyle (grup ve
+            // alt dersler dahil) silinir; hepsi aşağıda kök dersin programından yeniden kopyalanır.
+            $termFilters = ['semester' => $dto->semester, 'academic_year' => $dto->academicYear];
+            $this->scheduleService->wipeResourceSchedules('lesson', $childLesson->id, $termFilters + ['type' => 'lesson']);
+            if ($examRoots) {
+                $this->scheduleService->wipeResourceSchedules('lesson', $childExam->id, $termFilters + ['type' => ['in' => array_keys($examRoots)]]);
+            }
             foreach ($childLesson->childLessons as $grandChild) {
-                $this->scheduleService->wipeResourceSchedules('lesson', $grandChild->id);
-                $combinationRepo->reparentChild($grandChild->id, $parentLesson->id, $dto->semester, $dto->academicYear);
-                $reparentedChildren[] = $grandChild;
+                $this->scheduleService->wipeResourceSchedules('lesson', $grandChild->id, $termFilters + ['type' => 'lesson']);
             }
 
-            // Parent'ın mevcut schedule'ı varsa child ve tüm reparent edilen dersler için kopyala
+            // Bağlantıları kur: ders bağı seçilen derslere, sınav bağları ilk gruptan her türün kök dersine
+            $combinationRepo = new LessonCombinationRepository();
+            $combinationRepo->createLink((int) $parentLesson->id, (int) $childLesson->id, 'lesson', $dto->semester, $dto->academicYear);
+            foreach ($examRoots as $type => $rootId) {
+                $combinationRepo->createLink($rootId, (int) $childExam->id, $type, $dto->semester, $dto->academicYear);
+            }
+
+            // Child'ın alt bağlantılarını yeni köke taşı (zincir oluşmaması için):
+            // ders bağları child'dan, sınav bağları child'ın ilk grubundan
+            $moved = $combinationRepo->reparentChildrenOf((int) $childLesson->id, ['lesson' => (int) $parentLesson->id], $dto->semester, $dto->academicYear);
+            if ($examRoots) {
+                $moved += $combinationRepo->reparentChildrenOf((int) $childExam->id, $examRoots, $dto->semester, $dto->academicYear);
+            }
+            if (!empty($moved)) {
+                $movedIds = array_values(array_unique(array_merge(...array_values($moved))));
+                $warnings[] = $this->movedChildrenWarning($childLesson, $movedIds);
+            }
+
+            // Parent'ın mevcut programları child ve taşınan alt dersler için kopyalanır
             $syncService = new ScheduleSyncService();
             $syncService->syncChildScheduleFromParent($parentLesson, $childLesson, $slotsToSkip);
-            $syncService->syncExamChildFromParent($parentLesson, $childLesson);
-
-            foreach ($reparentedChildren as $grandChild) {
-                $syncService->syncChildScheduleFromParent($parentLesson, $grandChild, $slotsToSkip);
-                $syncService->syncExamChildFromParent($parentLesson, $grandChild);
+            foreach ($moved['lesson'] ?? [] as $grandChildId) {
+                $grandChild = (new Lesson())->find($grandChildId);
+                if ($grandChild) {
+                    $syncService->syncChildScheduleFromParent($parentLesson, $grandChild, $slotsToSkip);
+                }
+            }
+            foreach ($examRoots as $type => $rootId) {
+                $examRoot = (new Lesson())->find($rootId);
+                if ($examRoot) {
+                    $this->syncExamFromRoot(
+                        $examRoot,
+                        array_merge([(int) $childExam->id], $moved[$type] ?? []),
+                        ExamType::from($type),
+                        $dto->semester,
+                        $dto->academicYear
+                    );
+                }
             }
 
             $this->logger->info('Ders birleştirildi', $this->logContext([
                 'parent_id' => $parentLesson->id,
                 'child_id' => $childLesson->id,
+                'warnings' => $warnings,
             ]));
         });
+
+        return $warnings;
     }
 
     /**
-     * Child dersin parent bağlantısını kaldırır ve tüm schedule kayıtlarını temizler.
+     * Bağlanmak istenen ders başka bir derse bağlı olduğu için kök derse yönlendirme uyarısı.
+     */
+    private function rootRedirectWarning(Lesson $requested, Lesson $root, Lesson $child, string $kind): string
+    {
+        return $requested->getFullName(addCode: true, addProgram: true)
+            . " zaten " . $root->getFullName(addCode: true, addProgram: true)
+            . " dersine bağlı olduğu için (üst dersin üst dersi olamaz) "
+            . $child->getFullName(addCode: true, addProgram: true)
+            . " de {$kind} birleştirmesinde " . $root->getFullName(addCode: true, addProgram: true) . " dersine bağlandı.";
+    }
+
+    /**
+     * Bağlanan dersin alt derslerinin yeni köke taşındığını bildiren uyarı.
+     *
+     * @param int[] $movedIds
+     */
+    private function movedChildrenWarning(Lesson $child, array $movedIds): string
+    {
+        $names = [];
+        foreach ((new Lesson())->get()->where(['id' => ['in' => $movedIds]])->with(['program'])->all() as $moved) {
+            $names[] = $moved->getFullName(addCode: true, addProgram: true);
+        }
+        return $child->getFullName(addCode: true, addProgram: true)
+            . " dersine bağlı olan dersler de yeni üst derse taşındı: " . implode(', ', $names) . ".";
+    }
+
+    /**
+     * Child dersin ders (lesson) bağlantısını kaldırır ve bu dönemdeki ders programı kayıtlarını temizler.
+     * Sınav bağlantıları ve sınav programları etkilenmez.
      *
      * @param DeleteCombineLessonDTO $dto
      * @throws Exception
@@ -462,7 +575,13 @@ class LessonService extends BaseService
         $lesson = (new Lesson())->find($lessonId)
             ?: throw new Exception("Ebeveyni silinecek ders bulunamadı");
 
-        $this->scheduleService->wipeResourceSchedules('lesson', $lessonId);
+        // Yalnızca bu dönemin ders programı temizlenir; sınav bağlantıları ders bağından bağımsızdır ve
+        // korunur, bu nedenle sınav programlarına (ve birleşik sınavın kardeş kayıtlarına) dokunulmaz.
+        $this->scheduleService->wipeResourceSchedules('lesson', $lessonId, [
+            'type' => 'lesson',
+            'semester' => $dto->semester,
+            'academic_year' => $dto->academicYear,
+        ]);
 
         (new LessonCombinationRepository())->deleteLessonLink($lessonId, $dto->semester, $dto->academicYear);
 
@@ -470,81 +589,37 @@ class LessonService extends BaseService
     }
 
     // ──────────────────────────────────────────
-    // Sınav Birleştirme (exam_parent_lesson_id)
+    // Sınav Birleştirme (sınav türüne özel)
     // ──────────────────────────────────────────
 
     /**
-     * Sınav birleştirme için aranabilir ders listesini (TomSelect AJAX formatında) döner.
-     * Aynı akademik yıl ve dönemdeki dersleri getirir ve zaten bağlı olanları/kendisini eler.
+     * Dersin verilen sınav türü ve dönemdeki sınav item'larını siler.
+     * Diğer sınav türlerinin programlarına dokunulmaz.
      *
-     * @param int $lessonId Dışlanacak ve baz alınacak dersin ID'si
-     * @param string $search Arama terimi (TomSelect filtrelemesi için)
-     * @return array Seçilebilir ders listesi
      * @throws Exception
      */
-    public function getExamCombinableLessonsForSelect(int $lessonId, string $search = ''): array
+    private function wipeExamSchedules(int $lessonId, ExamType $examType, string $semester, string $academicYear): void
     {
-        if (!$lessonId) {
-            throw new Exception("Ders ID belirtilmemiş");
+        $examSchedules = (new Schedule())->get()->where([
+            'owner_type' => OwnerType::LESSON->value,
+            'owner_id' => $lessonId,
+            'type' => $examType->value,
+            'semester' => $semester,
+            'academic_year' => $academicYear,
+        ])->all();
+        foreach ($examSchedules as $examSchedule) {
+            $items = (new ScheduleItem())->get()->where(['schedule_id' => $examSchedule->id])->all();
+            foreach ($items as $item) {
+                $this->scheduleService->deleteScheduleItems([ScheduleItemDTO::fromArray($item->getArray())], false);
+            }
         }
-
-        $currentLesson = clone (new LessonRepository())->findLessonWithDetails($lessonId);
-
-        if (!$currentLesson) {
-            throw new Exception("Ders bulunamadı");
-        }
-
-        $semester = getSettingValue('semester');
-        $academicYear = getSettingValue('academic_year');
-
-        // Aynı akademik yıl ve dönemdeki dersleri al
-        $lessons = (new LessonRepository())->getExamCombineLessonList(
-            $currentLesson->id,
-            $semester,
-            $academicYear
-        );
-
-
-        // Zaten bağlı olanları ve kendisini filtrele
-        $existingChildIds = array_map(fn($c) => $c->id, $currentLesson->examChildLessons);
-
-        $result = [];
-        foreach ($lessons as $lesson) {
-            // Alt gruplara (2. grup ve sonrası) bağlama yapılmaz; ilk grup üzerinden bağlanır
-            if ($lesson->group_no > 1) {
-                continue;
-            }
-            // Kendisi zaten bir exam child ise atla (zaten birleştirilmiş)
-            if (!empty($lesson->examParentLesson) && $lesson->examParentLesson->id !== $currentLesson->id) {
-                continue;
-            }
-            // Zaten bu derse bağlı olanları atla
-            if (in_array($lesson->id, $existingChildIds)) {
-                continue;
-            }
-
-            $label = $lesson->getFullName(addCode: true, addProgram: true, addSize: true);
-
-            // TomSelect arama filtresi
-            if ($search !== '' && stripos($label, $search) === false) {
-                continue;
-            }
-
-            $result[] = [
-                'id' => $lesson->id,
-                'text' => $label,
-                'size' => $lesson->size,
-                'program' => $lesson->program->name ?? '',
-            ];
-        }
-
-        return $result;
     }
 
     /**
-     * Dersi, gruplu ise ilk grubuyla (en küçük group_no) değiştirip sınav ilişkileriyle birlikte yükler.
+     * Dersi, gruplu ise ilk grubuyla (en küçük group_no) değiştirip verilen sınav türündeki
+     * sınav ilişkileriyle birlikte yükler.
      */
-    private function loadExamFirstGroupLesson(int $lessonId): ?Lesson
+    private function loadExamFirstGroupLesson(int $lessonId, CombineExamLessonDTO $dto): ?Lesson
     {
         $lesson = (new Lesson())->find($lessonId);
         if (!$lesson) {
@@ -554,33 +629,44 @@ class LessonService extends BaseService
 
         return (new Lesson())
             ->where(['id' => $firstId])
-            ->with(['examParentLesson', 'examChildLessons', 'program'])
+            ->with([
+                'examParentLesson' => $this->examRelationOptions($dto),
+                'examChildLessons' => $this->examRelationOptions($dto),
+                'program'
+            ])
             ->first();
     }
 
+    private function examRelationOptions(CombineExamLessonDTO $dto): array
+    {
+        return ['semester' => $dto->semester, 'academic_year' => $dto->academicYear, 'exam_type' => $dto->examType->value];
+    }
+
     /**
-     * Sınav için dersleri birleştirir (exam_parent_lesson_id).
-     * Ders programını etkilemez, sadece sınav programında ortak sınav grubu oluşturur.
+     * Sınav için dersleri yalnızca DTO'daki sınav türünde birleştirir.
+     * Ders programını ve diğer sınav türlerini etkilemez, sadece o sınav türünün programında ortak sınav grubu oluşturur.
      * Hoca kısıtı yoktur — farklı hocaların dersleri birleştirilebilir.
      *
      * @param CombineExamLessonDTO $dto
      * @throws Exception
      */
-    public function combineExamLesson(CombineExamLessonDTO $dto): void
+    public function combineExamLesson(CombineExamLessonDTO $dto): array
     {
+        $warnings = [];
         $parentLessonId = $dto->parentId;
         $childLessonId = $dto->childId;
 
         $this->logger->debug('Sınav birleştirme başlatıldı', $this->logContext([
             'parent_id' => $parentLessonId,
             'child_id' => $childLessonId,
+            'exam_type' => $dto->examType->value,
         ]));
 
-        Database::transaction(function () use ($parentLessonId, $childLessonId, $dto) {
+        Database::transaction(function () use ($parentLessonId, $childLessonId, $dto, &$warnings) {
             // Gruplu derslerde bağlama her zaman ilk gruba yapılır (alt gruplara bağlanmaz)
-            $parentLesson = $this->loadExamFirstGroupLesson($parentLessonId)
+            $parentLesson = $this->loadExamFirstGroupLesson($parentLessonId, $dto)
                 ?: throw new Exception("Birleştirilecek üst ders bulunamadı");
-            $childLesson = $this->loadExamFirstGroupLesson($childLessonId)
+            $childLesson = $this->loadExamFirstGroupLesson($childLessonId, $dto)
                 ?: throw new Exception("Birleştirilecek ders bulunamadı");
             $parentLessonId = $parentLesson->id;
             $childLessonId = $childLesson->id;
@@ -594,64 +680,101 @@ class LessonService extends BaseService
             if ($childLesson->examParentLesson) {
                 throw new Exception(
                     $childLesson->getFullName(addCode: true, addProgram: true)
-                    . " zaten sınav programında "
+                    . " zaten " . $dto->examType->label() . " programında "
                     . $childLesson->examParentLesson->getFullName(addCode: true, addProgram: true)
                     . " dersine bağlı"
                 );
             }
 
-            // Eğer parent kendisi de bir exam child'sa gerçek ebeveyni kullan
+            // Üst dersin üst dersi olamaz: parent bu sınav türünde başka bir derse bağlıysa child o kök derse bağlanır
             if ($parentLesson->examParentLesson) {
-                $parentLesson = $parentLesson->examParentLesson
+                $requestedParent = (new Lesson())->where(['id' => $parentLesson->id])->with(['program'])->first() ?: $parentLesson;
+                $parentLesson = (new Lesson())->where(['id' => $parentLesson->examParentLesson->id])->with(['program'])->first()
                     ?: throw new Exception("Bağlanmak istenilen dersin sınav üst ebeveyni bulunamadı");
+                if ((int) $parentLesson->id === (int) $childLesson->id) {
+                    throw new Exception(
+                        $requestedParent->getFullName(addCode: true, addProgram: true) . " zaten "
+                        . $dto->examType->label() . " programında " . $childLesson->getFullName(addCode: true, addProgram: true)
+                        . " dersine bağlı."
+                    );
+                }
+                $warnings[] = $this->rootRedirectWarning($requestedParent, $parentLesson, $childLesson, $dto->examType->label());
             }
 
-            // Child'ın mevcut sınav schedule'larını temizle
-            $examTypes = ExamType::values();
-            $scheduleService = $this->scheduleService;
-            $examSchedules = (new Schedule())->get()->where([
-                'owner_type' => OwnerType::LESSON->value,
-                'owner_id' => $childLesson->id,
-                'type' => ['in' => $examTypes]
-            ])->all();
-            foreach ($examSchedules as $examSchedule) {
-                $items = (new ScheduleItem())->get()->where(['schedule_id' => $examSchedule->id])->all();
-                foreach ($items as $item) {
-                    $scheduleService->deleteScheduleItems([ScheduleItemDTO::fromArray($item->getArray())], false);
-                }
-            }
+            // Child'ın bu sınav türündeki mevcut sınav schedule'larını temizle (alt dersleri ve grup kardeşleri dahil;
+            // hepsi aşağıda yeni kök dersin programından yeniden kopyalanır)
+            $this->wipeExamSchedules($childLesson->id, $dto->examType, $dto->semester, $dto->academicYear);
 
             // Sınav birleştirme bağlantısını kur
             $combinationRepo = new LessonCombinationRepository();
             $combinationRepo->createExamLink(
                 $parentLesson->id,
                 $childLesson->id,
+                $dto->examType,
                 $dto->semester,
                 $dto->academicYear
             );
 
-            // Child'ın exam alt child'larını da parent'a bağla
-            foreach ($childLesson->examChildLessons as $grandChild) {
-                $combinationRepo->reparentExamChild($grandChild->id, $parentLesson->id, $dto->semester, $dto->academicYear);
+            // Child'ın bu türdeki alt derslerini de (zincir oluşmaması için) kök derse taşı
+            $moved = $combinationRepo->reparentChildrenOf(
+                $childLesson->id,
+                [$dto->examType->value => (int) $parentLesson->id],
+                $dto->semester,
+                $dto->academicYear
+            );
+            $movedIds = $moved[$dto->examType->value] ?? [];
+            if ($movedIds) {
+                $warnings[] = $this->movedChildrenWarning($childLesson, $movedIds);
             }
 
-            // Parent'ın mevcut sınav programı varsa child için kopyala
-            (new ScheduleSyncService())->syncExamChildFromParent($parentLesson, $childLesson);
+            // Kök dersin bu türdeki mevcut programı child, taşınan alt dersler ve grup kardeşleri için kopyalanır
+            $this->syncExamFromRoot($parentLesson, array_merge([(int) $childLesson->id], $movedIds), $dto->examType, $dto->semester, $dto->academicYear);
 
             $this->logger->info('Sınav birleştirme tamamlandı', $this->logContext([
                 'parent_id'     => $parentLesson->id,
                 'parent_name'   => $parentLesson->getFullName(addCode: true, addProgram: true),
                 'child_id'      => $childLesson->id,
                 'child_name'    => $childLesson->getFullName(addCode: true, addProgram: true),
+                'exam_type'     => $dto->examType->value,
                 'semester'      => $dto->semester,
                 'academic_year' => $dto->academicYear,
+                'warnings'      => $warnings,
             ]));
         });
+
+        return $warnings;
     }
 
     /**
-     * Sınav birleştirme bağlantısını kaldırır.
-     * Ders programını etkilemez, sadece sınav schedule'larını temizler.
+     * Kök dersin verilen sınav türündeki programını, bağlanan derslere ve onların grup kardeşlerine kopyalar.
+     * (saveExamScheduleItems kapsamı Lesson::getExamScope ile aynı: bağlı derslerin grup kardeşleri de sınavdadır.)
+     *
+     * @param int[] $lessonIds Köke bağlanan dersler (ilk gruplar)
+     * @throws Exception
+     */
+    private function syncExamFromRoot(Lesson $root, array $lessonIds, ExamType $examType, string $semester, string $academicYear): void
+    {
+        $syncService = new ScheduleSyncService();
+        $synced = [];
+        foreach ($lessonIds as $lessonId) {
+            $lesson = (new Lesson())->find($lessonId);
+            if (!$lesson) {
+                continue;
+            }
+            foreach ($lesson->getExamGroupLessons() as $member) {
+                if (isset($synced[(int) $member->id]) || (int) $member->id === (int) $root->id) {
+                    continue;
+                }
+                $synced[(int) $member->id] = true;
+                $syncService->syncExamChildFromParent($root, $member, [$examType], $semester, $academicYear);
+            }
+        }
+    }
+
+    /**
+     * Sınav birleştirme bağlantısını yalnızca DTO'daki sınav türü için kaldırır.
+     * Ders programını ve diğer sınav türlerindeki bağlantı/programları etkilemez; o sınav türünde
+     * yalnızca bağı kesilen dersin kendi kayıtları silinir, birleşik sınavın geri kalanı korunur (#140).
      *
      * @param DeleteCombineLessonDTO $dto
      * @throws Exception
@@ -659,30 +782,43 @@ class LessonService extends BaseService
     public function deleteExamParentLesson(DeleteCombineLessonDTO $dto): void
     {
         $lessonId = $dto->id;
-        $this->logger->debug('Sınav birleştirme bağlantısı kaldırılıyor', $this->logContext(['lesson_id' => $lessonId]));
+        $examType = $dto->examType ?? throw new Exception("Bağlantısı kaldırılacak sınav türü belirtilmemiş");
+        $this->logger->debug('Sınav birleştirme bağlantısı kaldırılıyor', $this->logContext([
+            'lesson_id' => $lessonId,
+            'exam_type' => $examType->value,
+        ]));
 
         /** @var Lesson $lesson */
         $lesson = (new Lesson())->find($lessonId)
             ?: throw new Exception("Sınav ebeveyni silinecek ders bulunamadı");
+        // Gruplu derslerde sınav bağlantısı ilk grupta tutulur
+        $lesson = $lesson->getExamGroupLessons()[0];
 
-        // Sadece sınav schedule'larını temizle
-        $examTypes = ExamType::values();
-        $scheduleService = $this->scheduleService;
-        $examSchedules = (new Schedule())->get()->where([
-            'owner_type' => OwnerType::LESSON->value,
-            'owner_id' => $lesson->id,
-            'type' => ['in' => $examTypes]
-        ])->all();
-        foreach ($examSchedules as $examSchedule) {
-            $items = (new ScheduleItem())->get()->where(['schedule_id' => $examSchedule->id])->all();
-            foreach ($items as $item) {
-                $scheduleService->deleteScheduleItems([ScheduleItemDTO::fromArray($item->getArray())], false);
-            }
+        // Ders bu türde gerçekten bir derse bağlı (alt ders) olmalı; aksi halde kök dersin kendi
+        // sınavı ayrılır ve birleşik sınav bozulur (eski sayfa / elle gönderilen istek)
+        $link = (new LessonCombination())->get()->where([
+            'child_lesson_id' => $lesson->id,
+            'type' => $examType->value,
+            'semester' => $dto->semester,
+            'academic_year' => $dto->academicYear,
+        ])->first();
+        if (!$link) {
+            throw new Exception(
+                $lesson->getFullName(addCode: true) . " " . $examType->label() . " programında bir derse bağlı değil."
+            );
         }
 
-        (new LessonCombinationRepository())->deleteExamLink($lessonId, $dto->semester, $dto->academicYear);
+        Database::transaction(function () use ($lesson, $examType, $dto) {
+            // Yalnızca ayrılan dersin kendi sınav kayıtları kaldırılır; üst ders ve diğer bağlı derslerin
+            // birleşik sınavı (derslik/gözetmen kayıtlarıyla) korunur. Bağlantı silinmeden önce çağrılmalı.
+            (new ExamScheduleService())->detachLessonFromCombinedExam($lesson, $examType, $dto->semester, $dto->academicYear);
+            (new LessonCombinationRepository())->deleteExamLink($lesson->id, $examType, $dto->semester, $dto->academicYear);
+        });
 
-        $this->logger->info('Sınav birleştirme bağlantısı kaldırıldı', $this->logContext(['lesson_id' => $lessonId]));
+        $this->logger->info('Sınav birleştirme bağlantısı kaldırıldı', $this->logContext([
+            'lesson_id' => $lessonId,
+            'exam_type' => $examType->value,
+        ]));
     }
 
     /**

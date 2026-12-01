@@ -9,7 +9,7 @@ use App\Helpers\TimeHelper;
  *
  * Sınıf, yarıyıl numarasından hesaplanır (getClassFromSemesterNo). MYO'lar için katı bir kural olabilse de
  * fakültelerde zorunlu olmadığı için engelleyici değil, uyarıdır.
- * Aynı birleşik sınava (lesson_combinations, type=exam) ait dersler birbirinin çakışması sayılmaz.
+ * Aynı birleşik sınava (lesson_combinations, aynı sınav türü) ait dersler birbirinin çakışması sayılmaz.
  */
 class AdjacentClassOverlapRule implements ExamWarningRule
 {

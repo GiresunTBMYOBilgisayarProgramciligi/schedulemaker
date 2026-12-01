@@ -222,14 +222,19 @@ class AvailabilityService extends BaseService
             'semester'      => $schedule->semester,
             'academic_year' => $schedule->academic_year
         ];
-        $lessonsList = (new LessonRepository())->getAuthorized('update', $lessonFilters, [
-            'lecturer'         => $relationOptions, 
-            'program', 
-            'parentLesson'     => $relationOptions, 
-            'childLessons'     => $relationOptions, 
-            'examParentLesson' => $relationOptions, 
-            'examChildLessons' => $relationOptions
-        ]);
+        $lessonRelations = [
+            'lecturer'         => $relationOptions,
+            'program',
+            'parentLesson'     => $relationOptions,
+            'childLessons'     => $relationOptions,
+        ];
+        // Sınav birleştirmeleri sınav türüne özeldir; yalnızca sınav programında o türün ilişkileri yüklenir
+        if (ExamType::isExamType((string) $schedule->type)) {
+            $examOptions = $relationOptions + ['exam_type' => $schedule->type];
+            $lessonRelations['examParentLesson'] = $examOptions;
+            $lessonRelations['examChildLessons'] = $examOptions;
+        }
+        $lessonsList = (new LessonRepository())->getAuthorized('update', $lessonFilters, $lessonRelations);
         $this->logger->debug("availableLessons found " . count($lessonsList) . " potential lessons for schedule " . $schedule->id, $this->logContext());
 
         /**

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+> **Veritabanı güncellemesi gerekli:** `update-database.sql` içindeki "Sınav birleştirmesi sınav türüne göre" bölümü çalıştırılmalıdır. Mevcut `exam` bağlantıları ara sınava (`midterm-exam`) aktarılır; ders birleştirmesi olan dersler için final ve bütünleme bağlantıları da kurulur, yalnızca sınav birleştirmesi olanlar ara sınavda kalır.
+
 ### Added
 - **Sınav Analizleri Sayfası** (`/admin/examanalysis`, Takvim İşlemleri menüsü, yönetici grubu):
   - Gözetmenlik dağılımı, sınıf düzeyi çakışmaları, günlük sınav sınırını aşan sınıflar ve sınav programı tamamlanmamış dersler tek sayfada sekmeler halinde gösterilir; yıl, dönem, sınav tipi, birim ve bölüm filtresi vardır (`AdminPageController::getExamAnalysisPageData`).
@@ -10,12 +12,30 @@
 - **Gözetmen Görev Sayısı** (#60): Sınav gözetmeni seçim listesinde her hocanın düzenlenen sınav türündeki gözetmenlik görevi sayısı gösterilir ("· 3 görev"); aynı gün dersi/sınavı olma sıralaması korunarak, eşit durumda daha az görevli hoca üstte listelenir. Sayım Sınav Analizleri ile aynı kaynaktan gelir (`UserRepository::getExamDutyStats` artık isteğe bağlı `userIds` filtresi alır).
 
 ### Changed
+- **Sınav birleştirmesi sınav türüne özel**: `lesson_combinations.type` artık `'exam'` yerine sınav türünü (`midterm-exam`, `final-exam`, `makeup-exam`) tutar. Ara sınavda birleştirilen dersler finalde ayrı kalabilir; bir türdeki bağlantıyı kaldırmak diğer türlerin sınav programını bozmaz.
+  - Kullanılmayan `/ajax/getExamCombinableLessons` uç noktası (`LessonController::getExamCombinableLessons`, `LessonService::getExamCombinableLessonsForSelect`) kaldırıldı; sınav birleştirme aday listesi ders sayfasında `LessonRepository::getExamCombineLessonList` ile gelir.
+  - Ders sayfasındaki "Sınav Birleştir" modalına sınav türü seçimi eklendi; bağlı dersler her sınav türü için ayrı rozetle gösterilir ve rozet yalnızca o türün bağlantısını kaldırır.
+  - Sınav birleştirme ve kaldırma yalnızca seçilen türün ve dönemin sınav kayıtlarını temizler/kopyalar (önceden tüm türlerin ve tüm dönemlerin kayıtları siliniyordu).
+  - `examParentLesson`/`examChildLessons` ilişkileri `exam_type` seçeneği gerektirir; `Lesson::getExamRootLessonId`, `getExamLinkedLessonIds`, `getExamScope`, `getExamAllLinkedLessonIds`, `getExamTotalSize` ilk parametre olarak sınav türünü alır.
+  - Ders birleştirme üç sınav türü için de sınav bağlantısı kurar; alt ders bir türde farklı bir derse sınav bağlantısıyla bağlıysa açıklayıcı hata verir, aynı köke bağlıysa o tür atlanır.
+  - Ders birleştirmede sınav bağları gruplu derslerde ilk gruplar arasında kurulur (ders bağı seçilen gruplar arasında kalır); aynı dersin iki grubu birleştirilince sınav bağı kurulmaz. İlişkiler işlem yapılan dönem için yüklenir.
+  - Ders sayfasında gruplu dersin diğer gruplarında da ilk grubun sınav bağları gösterilir ve kaldırılabilir. Bağlı olmayan bir ders için sınav bağı kaldırma isteği reddedilir.
+  - **Üst dersin üst dersi olamaz:** Bağlanmak istenen ders (ders veya sınav birleştirmesinde, sınav türü bazında) başka bir derse bağlıysa yeni ders kök derse bağlanır; bağlanan dersin alt dersleri de türüne göre köke taşınır ve kök dersin programı hepsine kopyalanır. Kullanıcıya başarı mesajında uyarı olarak bildirilir (`LessonCombinationRepository::reparentChildrenOf`; `reparentChild`, `reparentExamChild`, `createLessonAndExamLink` kaldırıldı).
+  - Sınav çakışma kontrolünde (`ConflictService`) ve sınav kilitlemede (`toggleLockScheduleItems`) bağlı dersler o sınav türündeki sınav birleştirmesinden alınır; ders birleştirmesi sınav programında dikkate alınmaz.
 - Sınav birleştirmesiyle bağlı ders bulma ve tamamlanma hesapları (`Lesson::getExamRootLessonId`, `getExamLinkedLessonIds`, `getExamAllLinkedLessonIds`, `getExamTotalSize`, `IsScheduleComplete`) dönem ve akademik yılı parametre olarak alır; ders programı/uygun ders listesi ve sınav kartları artık işlem yapılan takvimin dönemine göre hesaplanır. Sınav analizleri filtreleri `ExamAnalysisFilterValidator` ile doğrulanır ve varsayılanları atanır.
 - Sınav kuralı uyarıları (günlük sınır, sınıf düzeyi çakışması, derslik kapasitesi) tarayıcının `confirm()` penceresi yerine `Modal` ile gösterilir; uyarılar kural bazında gruplanır ve her kuralın başlığı ile açıklaması yer alır (`ExamWarningService::checkGrouped`, `ExamScheduleCard.confirmWarningsModal`).
 - Yönetici panosundaki "Sınav Gözetmenlik Görevleri" kartı Sınav Analizleri sayfasına taşındı.
 - Esnek sınav kuralları `ExamScheduleService` dışına, `App\Services\Schedule\ExamRules` altında ayrı kural sınıflarına taşındı (`ExamWarningRule`, `DailyExamLimitRule`, `AdjacentClassOverlapRule`, `ExamWarningService`).
 
 ### Fixed
+- Gruplu bir dersin bir grubu silindiğinde (veya içe aktarmada başka derse taşındığında) kardeş kayıt silme nedeniyle diğer grupların ve birleşik sınavın tamamı siliniyordu. Artık yalnızca silinen grubun payı ayrılır: ilk grup silinirse sınav bağlantıları sıradaki gruba devredilir; program, derslik ve gözetmen kayıtları sınavda kalan derse devredilir (`ExamScheduleService::releaseLessonExamsBeforeDelete`).
+- `transferCombinations` hedef ders aynı türde başka bir derse bağlıyken unique kısıt hatası veriyordu; bu satırlar artık taşınmaz.
+- Ders bağı kaldırıldığında (`deleteParentLesson`) dersin tüm dönem ve sınav türlerindeki programları siliniyor, sınav bağı devam ettiği hâlde birleşik sınavın tamamı da gidiyordu; artık yalnızca o dönemin ders programı temizlenir (`ScheduleService::wipeResourceSchedules` isteğe bağlı filtre alır). Ders birleştirmede de yalnızca o dönemin programları temizlenir.
+- Birleşik sınavın alt dersi silindiğinde üst dersin ve diğer bağlı derslerin sınavı da siliniyordu; ders silinmeden önce birleşik sınavlardan ayrılır.
+- Sınav birleştirmede bağlanan dersin alt derslerinin ve grup kardeşlerinin sınav kayıtları silinip yeni kök dersten kopyalanmıyordu.
+- Aynı program/yarıyıldaki dersler sınav için birleştirilirken üst dersin sınavı yerleşmişse program takviminde mükerrer kayıt hatası (`Duplicate entry`) oluşuyordu (`ScheduleSyncService::syncExamChildFromParent`).
+- Birleşik bir sınavdan tek bir dersin sınav bağı kaldırıldığında birleşik sınavın tamamı (üst ders, diğer bağlı dersler, derslik ve gözetmen kayıtları) siliniyordu; artık yalnızca bağı kesilen dersin (ve grup kardeşlerinin) kayıtları kaldırılır, aynı program/yarıyılda kalan başka ders varsa program kaydı ona devredilir (#140, `ExamScheduleService::detachLessonFromCombinedExam`).
+- Sınav kaydı silinirken/taşınırken kardeş kayıt araması başka sınav türü veya dönemdeki aynı saatli kayıtları da kapsayabiliyordu; arama aynı sınav türü ve dönemle sınırlandı (`ExamScheduleService::findExamSiblingItems`).
 - Log dosyası yazılamadığında (ör. haftalık dosyayı komut satırı kullanıcısı oluşturduğu için web sunucusunun yazma izni yokken) sayfa hata veriyordu; artık kayıt PHP `error_log`'una düşer ve istek düşmez (`Log::createFileHandler`). Log dosyaları grup için yazılabilir (`0664`) oluşturulur.
 - `App/storage` klasörü yalnızca sahibine açık (`0700`) oluşturulduğu için web sunucusu ile komut satırı farklı kullanıcıyla çalıştığında `APP_KEY` kalıcı saklanamıyor ve giriş denemesi sınırı kaydedilemiyordu; klasör grup erişimli (`0770`), anahtar dosyası grup okunur (`0640`) oluşturulur. Storage yolu `App\Core\Storage` içinde tek yerde toplandı.
 

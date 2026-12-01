@@ -3,6 +3,7 @@
 namespace App\Services\Schedule;
 
 use App\Services\BaseService;
+use App\Enums\ExamType;
 use App\Models\Lesson;
 use App\Models\Schedule;
 use App\DTOs\ConflictFilterDTO;
@@ -86,12 +87,20 @@ class ConflictService extends BaseService
                 throw new Exception("lesson_id bulunamadı");
             }
 
-            $lesson = (new Lesson())->where(['id' => $lessonId])->with(['childLessons'])->first();
+            // Sınav programında çocuk dersler, o sınav türündeki sınav birleştirmesiyle bağlı derslerdir;
+            // ders birleştirmesi (childLessons) sınav programında etkisizdir.
+            $isExam = ExamType::isExamType((string) $targetSchedule->type);
+            $relationOptions = ['semester' => $targetSchedule->semester, 'academic_year' => $targetSchedule->academic_year];
+            $childRelation = $isExam ? 'examChildLessons' : 'childLessons';
+            if ($isExam) {
+                $relationOptions['exam_type'] = $targetSchedule->type;
+            }
+            $lesson = (new Lesson())->where(['id' => $lessonId])->with([$childRelation => $relationOptions])->first();
             if (!$lesson) {
                 throw new Exception("Ders bulunamadı");
             }
 
-            $owners = $this->determineOwners($itemData, $lesson, $lecturerId, $classroomId);
+            $owners = $this->determineOwners($itemData, $lesson, $lecturerId, $classroomId, $isExam ? $lesson->examChildLessons : $lesson->childLessons);
         } else {
             $lesson = null;
             $owners = [
@@ -123,9 +132,10 @@ class ConflictService extends BaseService
      * @param Lesson $lesson
      * @param int|null $lecturerId
      * @param int|null $classroomId
+     * @param Lesson[] $childLessons Programları kontrol edilecek bağlı dersler (ders: childLessons, sınav: examChildLessons)
      * @return array
      */
-    private function determineOwners(array $itemData, Lesson $lesson, ?int $lecturerId, ?int $classroomId): array
+    private function determineOwners(array $itemData, Lesson $lesson, ?int $lecturerId, ?int $classroomId, array $childLessons = []): array
     {
         $owners = [];
 
@@ -191,8 +201,8 @@ class ConflictService extends BaseService
         }
 
         // Çocuk dersler
-        if (!empty($lesson->childLessons)) {
-            foreach ($lesson->childLessons as $childLesson) {
+        if (!empty($childLessons)) {
+            foreach ($childLessons as $childLesson) {
                 if ($childLesson->program_id) {
                     $owners[] = [
                         'type'           => 'program',

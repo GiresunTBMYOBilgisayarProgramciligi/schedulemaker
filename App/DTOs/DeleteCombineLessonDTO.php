@@ -2,6 +2,7 @@
 
 namespace App\DTOs;
 
+use App\Enums\ExamType;
 use function App\Helpers\getSettingValue;
 
 /**
@@ -13,7 +14,8 @@ readonly class DeleteCombineLessonDTO
         public int $id,
         public string $type = 'lesson', // 'lesson' or 'exam'
         public string $semester = '',
-        public string $academicYear = ''
+        public string $academicYear = '',
+        public ?ExamType $examType = null // type 'exam' iken kaldırılacak sınav türü
     ) {
     }
 
@@ -23,7 +25,8 @@ readonly class DeleteCombineLessonDTO
             id: (int) ($data['id'] ?? 0),
             type: (string) ($data['type'] ?? 'lesson'),
             semester: (string) ($data['semester'] ?? getSettingValue('semester')),
-            academicYear: (string) ($data['academic_year'] ?? getSettingValue('academic_year'))
+            academicYear: (string) ($data['academic_year'] ?? getSettingValue('academic_year')),
+            examType: ExamType::tryFrom((string) ($data['exam_type'] ?? ''))
         );
     }
 
@@ -34,6 +37,7 @@ readonly class DeleteCombineLessonDTO
             'type'          => $this->type,
             'semester'      => $this->semester,
             'academic_year' => $this->academicYear,
+            'exam_type'     => $this->examType?->value,
         ];
     }
 }

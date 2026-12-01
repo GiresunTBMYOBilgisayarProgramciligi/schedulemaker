@@ -178,10 +178,10 @@ class LessonController extends Controller
             throw new Exception("Birleştirmek için dersler belirtilmemiş");
         }
 
-        (new LessonService())->combineLesson($dto);
+        $warnings = (new LessonService())->combineLesson($dto);
 
         return [
-            "msg"      => "Dersler Başarıyla birleştirildi.",
+            "msg"      => $this->messageWithWarnings("Dersler Başarıyla birleştirildi.", $warnings),
             "status"   => "success",
             "redirect" => "self"
         ];
@@ -222,13 +222,23 @@ class LessonController extends Controller
             throw new Exception("Birleştirmek için dersler belirtilmemiş");
         }
 
-        (new LessonService())->combineExamLesson($dto);
+        $warnings = (new LessonService())->combineExamLesson($dto);
 
         return [
-            "msg"      => "Sınavlar Başarıyla birleştirildi.",
+            "msg"      => $this->messageWithWarnings($dto->examType->label() . " için sınavlar başarıyla birleştirildi.", $warnings),
             "status"   => "success",
             "redirect" => "self"
         ];
+    }
+
+    /**
+     * Birleştirme sonucunda kullanıcıya bildirilecek uyarıları (kök derse yönlendirme vb.) mesaja ekler.
+     *
+     * @param string[] $warnings
+     */
+    private function messageWithWarnings(string $message, array $warnings): string
+    {
+        return $warnings ? $message . ' Dikkat: ' . implode(' ', $warnings) : $message;
     }
 
     /**
@@ -246,27 +256,9 @@ class LessonController extends Controller
         (new LessonService())->deleteExamParentLesson($dto);
         
         return [
-            "msg"      => "Sınav birleştirmesi başarıyla kaldırıldı.",
+            "msg"      => ($dto->examType?->label() ?? 'Sınav') . " birleştirmesi başarıyla kaldırıldı.",
             "status"   => "success",
             "redirect" => "self"
-        ];
-    }
-
-    /**
-     * Sınav birleştirme için aranabilir ders listesi (TomSelect AJAX).
-     * Aynı akademik yıl ve dönemdeki dersleri döner.
-     */
-    public function getExamCombinableLessons(array $requestData): array
-    {
-        $lessonId = (int) ($requestData['lesson_id'] ?? 0);
-        $this->authorizeCombineLessons("Sınav birleştirme listesini almak için yetkiniz yok", $lessonId);
-        $search = trim($requestData['search'] ?? '');
-
-        $lessons = (new LessonService())->getExamCombinableLessonsForSelect($lessonId, $search);
-
-        return [
-            'status'  => 'success',
-            'lessons' => $lessons,
         ];
     }
 

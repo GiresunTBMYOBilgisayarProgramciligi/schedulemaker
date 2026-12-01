@@ -145,7 +145,7 @@ class ExamRuleContext
     }
 
     /**
-     * Aynı birleşik sınava (lesson_combinations, type=exam) ait dersler için ortak kimlik:
+     * Aynı birleşik sınava (lesson_combinations, type=sınav türü) ait dersler için ortak kimlik:
      * alt dersin kimliği üst dersin kimliğidir. Lesson'ın examParentLesson ilişkisi yüklenmiş olmalıdır.
      */
     public function examRootId(Lesson $lesson): int
@@ -154,11 +154,11 @@ class ExamRuleContext
     }
 
     /**
-     * Sınav birleştirme ilişkilerinin (lesson_combinations) hedef programın dönemine göre yüklenmesi için seçenekler.
+     * Sınav birleştirme ilişkilerinin (lesson_combinations) hedef programın dönemine ve sınav türüne göre yüklenmesi için seçenekler.
      */
     private function relationOptions(Schedule $schedule): array
     {
-        return ['semester' => $schedule->semester, 'academic_year' => $schedule->academic_year];
+        return ['semester' => $schedule->semester, 'academic_year' => $schedule->academic_year, 'exam_type' => $schedule->type];
     }
 
     public function lessonLabel(Lesson $lesson): string
@@ -176,7 +176,7 @@ class ExamRuleContext
     private function resolveExamPrograms(Lesson $lesson, array $relationOptions): array
     {
         $programs = [];
-        foreach ($lesson->getExamScope($relationOptions['semester'] ?? null, $relationOptions['academic_year'] ?? null) as $l) {
+        foreach ($lesson->getExamScope($relationOptions['exam_type'], $relationOptions['semester'] ?? null, $relationOptions['academic_year'] ?? null) as $l) {
             $programs["{$l->program_id}|{$l->semester_no}"] = ['program_id' => (int) $l->program_id, 'semester_no' => (int) $l->semester_no];
         }
 

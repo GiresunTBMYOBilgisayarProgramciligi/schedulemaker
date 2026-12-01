@@ -298,17 +298,6 @@ class AjaxRouter extends Router
         $this->sendResponse();
     }
 
-    /**
-     * Sınav birleştirme için aranabilir ders listesi (TomSelect AJAX).
-     * Aynı akademik yıl ve dönemdeki dersleri döner.
-     * @throws Exception
-     */
-    public function getExamCombinableLessonsAction(): void
-    {
-        $this->response = (new LessonController())->getExamCombinableLessons($this->data);
-        $this->sendResponse();
-    }
-
     /*
      * Classrooms Ajax Actions
      */

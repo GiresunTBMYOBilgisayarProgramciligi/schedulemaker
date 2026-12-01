@@ -76,7 +76,8 @@ class ScheduleService extends BaseService
                 // Child lesson kontrolü (lesson_combinations tablosu üzerinden)
                 $hasParent = (new LessonCombination())->get()->where([
                     'child_lesson_id' => $lesson->id,
-                    'type' => $scheduleType === 'lesson' ? 'lesson' : 'exam',
+                    // Sınav birleştirmeleri sınav türüne özel olduğundan type doğrudan schedule türüdür
+                    'type' => $scheduleType,
                     'semester' => $semester,
                     'academic_year' => $academicYear
                 ])->first() !== null;
@@ -708,14 +709,16 @@ class ScheduleService extends BaseService
      * @param string $ownerType 'lesson' | 'user' | 'classroom' | 'program'
      * @param int $ownerId
      */
-    public function wipeResourceSchedules(string $ownerType, int $ownerId): void
+    public function wipeResourceSchedules(string $ownerType, int $ownerId, array $filters = []): void
     {
-        $this->logger->debug("wipeResourceSchedules START for $ownerType ID: $ownerId", $this->logContext());
-        // Model yerine Repository kullanımı tercih edildi
-        $schedules = $this->scheduleRepo->findBy([
+        $this->logger->debug("wipeResourceSchedules START for $ownerType ID: $ownerId", $this->logContext(['filters' => $filters]));
+        // Model yerine Repository kullanımı tercih edildi.
+        // $filters ile kapsam daraltılabilir (ör. ['type' => 'lesson', 'semester' => ..., 'academic_year' => ...]);
+        // verilmezse kaynağın tüm dönem ve türlerdeki programları silinir.
+        $schedules = $this->scheduleRepo->findBy(array_merge($filters, [
             'owner_type' => $ownerType,
             'owner_id' => $ownerId
-        ]);
+        ]));
 
         foreach ($schedules as $schedule) {
             $items = (new ScheduleItem())->get()->where(['schedule_id' => $schedule->id])->all();
@@ -787,13 +790,11 @@ class ScheduleService extends BaseService
                     }
                 }
 
-                $siblings = $this->findSiblingItems($item, $baseLessonIds);
-                if ($type === 'exam') {
-                    $examSiblings = (new ExamScheduleService())->findExamSiblingItems($item);
-                    if (count($examSiblings) > 1) {
-                        $siblings = $examSiblings;
-                    }
-                }
+                // Sınavda kardeşler yalnızca aynı sınav türündeki birleşik sınav kayıtlarıdır (ders birleştirmesi
+                // sınav programında etkisizdir); kardeşi olmayan sınavda sonuç yalnızca kaydın kendisidir.
+                $siblings = $type === 'exam'
+                    ? (new ExamScheduleService())->findExamSiblingItems($item)
+                    : $this->findSiblingItems($item, $baseLessonIds);
 
                 // Tüm sibling'lerin kilit durumunu güncelle
                 foreach ($siblings as $sibling) {

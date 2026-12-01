@@ -5,7 +5,7 @@
  *
  * Kayıtlı sınav programlarında, aynı programın farklı sınıf düzeylerindeki (1-2, 1-3, 2-4 ...)
  * sınavlarından zamanı çakışanları listeler (bkz. AdjacentClassOverlapRule). Yalnızca okuma yapar,
- * veritabanında değişiklik yapmaz. Sınav birleştirmesiyle (lesson_combinations, type=exam) bağlı
+ * veritabanında değişiklik yapmaz. Sınav birleştirmesiyle (lesson_combinations, aynı sınav türü) bağlı
  * dersler aynı sınav sayıldığı için çakışma sayılmaz.
  *
  * Kullanım:

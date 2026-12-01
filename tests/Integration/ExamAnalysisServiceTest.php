@@ -177,7 +177,7 @@ class ExamAnalysisServiceTest extends BaseTestCase
         $this->insert('lesson_combinations', [
             'parent_lesson_id' => $parent,
             'child_lesson_id' => $child,
-            'type' => 'exam',
+            'type' => ExamType::MIDTERM->value,
             'semester' => self::SEMESTER,
             'academic_year' => self::YEAR,
         ]);
@@ -198,12 +198,12 @@ class ExamAnalysisServiceTest extends BaseTestCase
         $this->insert('lesson_combinations', [
             'parent_lesson_id' => $groupB,
             'child_lesson_id' => $child,
-            'type' => 'exam',
+            'type' => ExamType::MIDTERM->value,
             'semester' => self::SEMESTER,
             'academic_year' => self::YEAR,
         ]);
 
-        $scope = (new \App\Models\Lesson())->find($groupA)->getExamScope(self::SEMESTER, self::YEAR);
+        $scope = (new \App\Models\Lesson())->find($groupA)->getExamScope(ExamType::MIDTERM->value, self::SEMESTER, self::YEAR);
 
         $this->assertEqualsCanonicalizing([$groupA, $groupB, $child], array_keys($scope));
         $this->assertSame($groupA, (int) reset($scope)->id);
@@ -354,7 +354,7 @@ class ExamAnalysisServiceTest extends BaseTestCase
         $this->assign($parent);
         $this->assign($child);
         $this->insert('lesson_combinations', [
-            'parent_lesson_id' => $parent, 'child_lesson_id' => $child, 'type' => 'exam',
+            'parent_lesson_id' => $parent, 'child_lesson_id' => $child, 'type' => ExamType::MIDTERM->value,
             'semester' => self::SEMESTER, 'academic_year' => self::YEAR,
         ]);
 

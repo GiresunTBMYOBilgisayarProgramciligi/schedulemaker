@@ -383,7 +383,7 @@ class ExamScheduleServiceTest extends BaseTestCase
         $this->insert('lesson_combinations', [
             'parent_lesson_id' => $this->lessonId,
             'child_lesson_id' => $secondClassLesson,
-            'type' => 'exam',
+            'type' => 'final-exam',
             'semester' => 'Güz',
             'academic_year' => '2025 - 2026',
         ]);
@@ -395,6 +395,329 @@ class ExamScheduleServiceTest extends BaseTestCase
         $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 1, '09:00:00', '10:00:00')]);
         $thirdLesson = $this->insertExtraLesson('Kimya');
         $this->assertSame([], $this->warnings->check([$this->makeExamDto($thirdLesson, 2, '09:00:00', '10:00:00')]));
+    }
+
+    /**
+     * #140: Birleşik sınavdan tek bir dersin bağı kaldırıldığında yalnızca o dersin kayıtları silinmeli;
+     * üst ders, diğer bağlı dersler ve derslik kayıtları korunmalı. Aynı program/yarıyılda kalan ders varsa
+     * program kaydı ona devredilmeli. Başka sınav türündeki bağlantı etkilenmemeli.
+     */
+    public function testDetachingOneExamChildKeepsRestOfCombinedExam(): void
+    {
+        $otherProg = fn() => $this->insert('programs', ['name' => 'Exam Prog ' . rand(1000, 9999), 'department_id' => $this->deptId, 'active' => 1]);
+        $lessonIn = fn(int $progId, string $name) => $this->insert('lessons', [
+            'name' => $name, 'code' => 'TRD' . rand(1000, 9999), 'hours' => 2, 'department_id' => $this->deptId,
+            'program_id' => $progId, 'building_id' => $this->buildingId,
+            'classroom_type' => ClassroomType::CLASSROOM->value, 'semester_no' => 1, 'type' => 1,
+        ]);
+        $bankProg = $otherProg();
+        $accProg = $otherProg();
+        $bankChild = $lessonIn($bankProg, 'Türk Dili (Bankacılık)');
+        $accChild = $lessonIn($accProg, 'Türk Dili (Muhasebe)');
+        $sameProgChild = $this->insertExtraLesson('Türk Dili (Aynı Program)');
+        foreach ([$bankChild, $accChild, $sameProgChild] as $child) {
+            foreach (['final-exam', 'midterm-exam'] as $type) {
+                $this->insert('lesson_combinations', [
+                    'parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $child, 'type' => $type,
+                    'semester' => 'Güz', 'academic_year' => '2025 - 2026',
+                ]);
+            }
+        }
+
+        $dto = $this->makeExamDto($this->lessonId, 2, '10:00:00', '11:00:00');
+        $dto = ScheduleItemDTO::fromArray(array_merge($dto->toArray(), [
+            'detail' => ['assignments' => [['classroom_id' => $this->classroomId, 'observers' => [['id' => $this->lecturerId, 'name' => 'Exam Lecturer']]]]],
+        ]));
+        $this->service->saveExamScheduleItems([$dto]);
+
+        $itemsOf = function (string $ownerType, int $ownerId, ?int $semesterNo = null): array {
+            $filters = ['owner_type' => $ownerType, 'owner_id' => $ownerId, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026'];
+            if ($semesterNo !== null) {
+                $filters['semester_no'] = $semesterNo;
+            }
+            $schedule = (new \App\Models\Schedule())->get()->where($filters)->first();
+            return $schedule ? (new ScheduleItem())->get()->where(['schedule_id' => $schedule->id])->all() : [];
+        };
+        $this->assertCount(1, $itemsOf(OwnerType::LESSON->value, $bankChild));
+        $this->assertCount(1, $itemsOf(OwnerType::PROGRAM->value, $bankProg, 1));
+        $classroomCount = count($itemsOf(OwnerType::CLASSROOM->value, $this->classroomId));
+        $this->assertGreaterThan(0, $classroomCount);
+
+        $lessonService = new \App\Services\LessonService();
+        $deleteDto = fn(int $id) => new \App\DTOs\DeleteCombineLessonDTO($id, 'exam', 'Güz', '2025 - 2026', \App\Enums\ExamType::FINAL);
+
+        // Bankacılık dersinin final bağı kaldırılır: yalnızca onun kayıtları gider
+        $lessonService->deleteExamParentLesson($deleteDto($bankChild));
+        $this->assertSame([], $itemsOf(OwnerType::LESSON->value, $bankChild));
+        $this->assertSame([], $itemsOf(OwnerType::PROGRAM->value, $bankProg, 1));
+        $this->assertCount(1, $itemsOf(OwnerType::LESSON->value, $this->lessonId), 'Üst dersin sınavı korunmalı');
+        $this->assertCount(1, $itemsOf(OwnerType::LESSON->value, $accChild), 'Diğer bağlı dersin sınavı korunmalı');
+        $this->assertCount(1, $itemsOf(OwnerType::PROGRAM->value, $accProg, 1));
+        $this->assertCount($classroomCount, $itemsOf(OwnerType::CLASSROOM->value, $this->classroomId), 'Derslik kaydı korunmalı');
+
+        // Aynı program/yarıyıldaki dersin bağı kaldırılırsa program kaydı kalan derse devredilir
+        $lessonService->deleteExamParentLesson($deleteDto($sameProgChild));
+        $this->assertSame([], $itemsOf(OwnerType::LESSON->value, $sameProgChild));
+        $programItems = $itemsOf(OwnerType::PROGRAM->value, $this->progId, 1);
+        $this->assertCount(1, $programItems);
+        $this->assertSame($this->lessonId, (int) $programItems[0]->data[0]['lesson_id']);
+
+        // Ara sınav bağlantıları etkilenmez
+        $midtermLinks = (new \App\Models\LessonCombination())->get()->where([
+            'parent_lesson_id' => $this->lessonId, 'type' => 'midterm-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026',
+        ])->all();
+        $this->assertCount(3, $midtermLinks);
+    }
+
+    private function finalItemsOf(string $ownerType, int $ownerId, ?int $semesterNo = null): array
+    {
+        $filters = ['owner_type' => $ownerType, 'owner_id' => $ownerId, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026'];
+        if ($semesterNo !== null) {
+            $filters['semester_no'] = $semesterNo;
+        }
+        $schedule = (new \App\Models\Schedule())->get()->where($filters)->first();
+        return $schedule ? (new ScheduleItem())->get()->where(['schedule_id' => $schedule->id])->all() : [];
+    }
+
+    private function examParentOf(int $childId, string $type = 'final-exam'): ?int
+    {
+        $link = (new \App\Models\LessonCombination())->get()->where([
+            'child_lesson_id' => $childId, 'type' => $type, 'semester' => 'Güz', 'academic_year' => '2025 - 2026',
+        ])->first();
+        return $link ? (int) $link->parent_lesson_id : null;
+    }
+
+    /**
+     * Üst dersin üst dersi olamaz: başka derse bağlı bir derse bağlanan ders kök derse bağlanır ve uyarı döner.
+     * Bağlanan dersin alt dersleri de köke taşınır ve kök dersin sınavı hepsine kopyalanır.
+     */
+    public function testCombineExamRedirectsToRootAndMovesGrandChildren(): void
+    {
+        $middle = $this->insertExtraLesson('Orta Ders');
+        $newChild = $this->insertExtraLesson('Yeni Ders');
+        $grandChild = $this->insertExtraLesson('Torun Ders');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $middle, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $newChild, 'child_lesson_id' => $grandChild, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+
+        $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 2, '10:00:00', '11:00:00')]);
+
+        $warnings = (new \App\Services\LessonService())->combineExamLesson(new \App\DTOs\CombineExamLessonDTO(
+            $middle, $newChild, \App\Enums\ExamType::FINAL, 'Güz', '2025 - 2026'
+        ));
+
+        $this->assertSame($this->lessonId, $this->examParentOf($newChild), 'Kök derse bağlanmalı');
+        $this->assertSame($this->lessonId, $this->examParentOf($grandChild), 'Alt ders de köke taşınmalı');
+        $this->assertCount(2, $warnings);
+        $this->assertStringContainsString('Orta Ders', $warnings[0]);
+        $this->assertStringContainsString('Torun Ders', $warnings[1]);
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $newChild));
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $grandChild), 'Taşınan alt derse kök dersin sınavı kopyalanmalı');
+        $this->assertNull($this->examParentOf($newChild, 'midterm-exam'), 'Diğer sınav türü etkilenmemeli');
+    }
+
+    /**
+     * Ders bağı kaldırılınca sınav bağı ve birleşik sınav programı korunmalı.
+     */
+    public function testDeletingLessonLinkKeepsCombinedExam(): void
+    {
+        $child = $this->insertExtraLesson('Bağlı Ders');
+        foreach (['lesson', 'final-exam'] as $type) {
+            $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $child, 'type' => $type, 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        }
+        $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 2, '10:00:00', '11:00:00')]);
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $child));
+
+        (new \App\Services\LessonService())->deleteParentLesson(new \App\DTOs\DeleteCombineLessonDTO($child, 'lesson', 'Güz', '2025 - 2026'));
+
+        $this->assertSame($this->lessonId, $this->examParentOf($child));
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $child), 'Alt dersin sınavı korunmalı');
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $this->lessonId), 'Üst dersin sınavı korunmalı');
+    }
+
+    /**
+     * Birleşik sınavın alt dersi silinince üst dersin sınavı korunmalı.
+     */
+    public function testDeletingExamChildLessonKeepsParentExam(): void
+    {
+        $child = $this->insertExtraLesson('Silinecek Ders');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $child, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 2, '10:00:00', '11:00:00')]);
+
+        (new \App\Services\LessonService())->deleteLesson((new \App\Models\Lesson())->find($child));
+
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $this->lessonId));
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::PROGRAM->value, $this->progId, 1));
+    }
+
+    /** @return int[] [grup A id, grup B id] */
+    private function insertGroupPair(string $name, int $progId = 0): array
+    {
+        $code = 'GRP' . rand(10000, 99999);
+        $ids = [];
+        foreach ([1, 2] as $groupNo) {
+            $ids[] = $this->insert('lessons', [
+                'name' => $name, 'code' => $code, 'group_no' => $groupNo, 'hours' => 2, 'size' => 20,
+                'department_id' => $this->deptId, 'program_id' => $progId ?: $this->progId, 'building_id' => $this->buildingId,
+                'classroom_type' => ClassroomType::CLASSROOM->value, 'semester_no' => 1, 'type' => 1,
+            ]);
+        }
+        return $ids;
+    }
+
+    private function saveFinalWithClassroom(int $lessonId): void
+    {
+        $dto = $this->makeExamDto($lessonId, 3, '13:00:00', '14:00:00');
+        $this->service->saveExamScheduleItems([ScheduleItemDTO::fromArray(array_merge($dto->toArray(), [
+            'detail' => ['assignments' => [['classroom_id' => $this->classroomId, 'observers' => [['id' => $this->lecturerId, 'name' => 'Exam Lecturer']]]]],
+        ]))]);
+    }
+
+    /** Derslik/gözetmen dahil tüm final kayıtlarının data'sı geçerli (silinmemiş) dersleri göstermeli. */
+    private function assertNoDanglingFinalItems(int $deletedLessonId): void
+    {
+        foreach ([OwnerType::CLASSROOM->value => $this->classroomId, OwnerType::USER->value => $this->lecturerId] as $ownerType => $ownerId) {
+            foreach ($this->finalItemsOf($ownerType, $ownerId) as $item) {
+                $this->assertNotSame($deletedLessonId, (int) $item->data[0]['lesson_id'], "$ownerType kaydı silinen dersi göstermemeli");
+            }
+        }
+    }
+
+    /** Gruplu dersin 2. grubu silinince 1. grubun sınavı korunmalı. */
+    public function testDeletingSecondGroupKeepsFirstGroupExam(): void
+    {
+        [$groupA, $groupB] = $this->insertGroupPair('Gruplu Ders');
+        $this->saveFinalWithClassroom($groupA);
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $groupB));
+
+        (new \App\Services\LessonService())->deleteLesson((new \App\Models\Lesson())->find($groupB));
+
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $groupA));
+        $programItems = $this->finalItemsOf(OwnerType::PROGRAM->value, $this->progId, 1);
+        $this->assertCount(1, $programItems);
+        $this->assertSame($groupA, (int) $programItems[0]->data[0]['lesson_id']);
+        $this->assertNotEmpty($this->finalItemsOf(OwnerType::CLASSROOM->value, $this->classroomId), 'Derslik kaydı korunmalı');
+        $this->assertNoDanglingFinalItems($groupB);
+    }
+
+    /** Birleşik sınava bağlı gruplu dersin 1. grubu silinince bağlantı 2. gruba geçmeli, sınav korunmalı. */
+    public function testDeletingLinkedFirstGroupMovesLinkToNextGroup(): void
+    {
+        $otherProg = $this->insert('programs', ['name' => 'Exam Prog ' . rand(1000, 9999), 'department_id' => $this->deptId, 'active' => 1]);
+        [$groupA, $groupB] = $this->insertGroupPair('Bağlı Gruplu Ders', $otherProg);
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $groupA, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        $this->saveFinalWithClassroom($this->lessonId);
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $groupB));
+
+        (new \App\Services\LessonService())->deleteLesson((new \App\Models\Lesson())->find($groupA));
+
+        $this->assertSame($this->lessonId, $this->examParentOf($groupB), 'Bağlantı 2. gruba devredilmeli');
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $groupB));
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $this->lessonId));
+        $otherProgItems = $this->finalItemsOf(OwnerType::PROGRAM->value, $otherProg, 1);
+        $this->assertCount(1, $otherProgItems);
+        $this->assertSame($groupB, (int) $otherProgItems[0]->data[0]['lesson_id']);
+        $this->assertNoDanglingFinalItems($groupA);
+    }
+
+    /** Birleşik sınavın kökü gruplu ise 1. grup silinince kökler 2. gruba geçmeli; bağlı ders ve derslik korunmalı. */
+    public function testDeletingRootFirstGroupMovesChildrenToNextGroup(): void
+    {
+        [$groupA, $groupB] = $this->insertGroupPair('Kök Gruplu Ders');
+        $child = $this->insertExtraLesson('Bağlı Ders');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $groupA, 'child_lesson_id' => $child, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        $this->saveFinalWithClassroom($groupA);
+
+        (new \App\Services\LessonService())->deleteLesson((new \App\Models\Lesson())->find($groupA));
+
+        $this->assertSame($groupB, $this->examParentOf($child), 'Alt ders 2. gruba bağlanmalı');
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $groupB));
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $child));
+        $this->assertNotEmpty($this->finalItemsOf(OwnerType::CLASSROOM->value, $this->classroomId));
+        $this->assertNoDanglingFinalItems($groupA);
+    }
+
+    /** #2: Birleşik sınavın alt dersi başka derse aktarılarak (merge) silinirken birleşik sınav korunmalı. */
+    public function testMergingExamChildIntoConflictingKeepsCombinedExam(): void
+    {
+        $source = $this->insertExtraLesson('Kaynak Ders');
+        $conflicting = $this->insertExtraLesson('Çakışan Ders');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $source, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        $this->saveFinalWithClassroom($this->lessonId);
+
+        $merge = new \ReflectionMethod(\App\Services\LessonService::class, 'mergeSourceIntoConflicting');
+        $merge->invoke(new \App\Services\LessonService(), (new \App\Models\Lesson())->find($source), (new \App\Models\Lesson())->find($conflicting));
+
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $this->lessonId), 'Üst dersin sınavı korunmalı');
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::PROGRAM->value, $this->progId, 1));
+        $this->assertNotEmpty($this->finalItemsOf(OwnerType::CLASSROOM->value, $this->classroomId), 'Derslik kaydı korunmalı');
+        $this->assertNoDanglingFinalItems($source);
+    }
+
+    /** #3: Ders birleştirmede sınav bağları ilk gruplar arasında ve kök derse kurulmalı. */
+    public function testCombineLessonUsesFirstGroupsForExamLinks(): void
+    {
+        $otherProg = $this->insert('programs', ['name' => 'Exam Prog ' . rand(1000, 9999), 'department_id' => $this->deptId, 'active' => 1]);
+        [$parentA, $parentB] = $this->insertGroupPair('Üst Gruplu', $otherProg);
+        [$childA, $childB] = $this->insertGroupPair('Alt Gruplu');
+        // Üst dersin 1. grubu finalde Matematik 1'e bağlı
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $parentA, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+
+        $warnings = (new \App\Services\LessonService())->combineLesson(new \App\DTOs\CombineLessonDTO(
+            parentId: $parentB, childId: $childB, itemsToRemove: [], semester: 'Güz', academicYear: '2025 - 2026'
+        ));
+
+        $lessonLink = (new \App\Models\LessonCombination())->get()->where(['child_lesson_id' => $childB, 'type' => 'lesson'])->first();
+        $this->assertSame($parentB, (int) $lessonLink->parent_lesson_id, 'Ders bağı seçilen gruplar arasında');
+        $this->assertSame($this->lessonId, $this->examParentOf($childA), 'Final bağı ilk gruptan kök derse');
+        $this->assertSame($parentA, $this->examParentOf($childA, 'midterm-exam'), 'Vize bağı ilk gruptan üst dersin ilk grubuna');
+        $this->assertNull($this->examParentOf($childB), '2. gruba sınav bağı kurulmamalı');
+        $this->assertCount(1, $warnings, 'Yalnızca final için köke yönlendirme uyarısı');
+    }
+
+    /** Aynı dersin iki grubu ders olarak birleştirilince sınav bağı kurulmamalı (sınavları zaten ortak). */
+    public function testCombiningTwoGroupsOfSameLessonCreatesNoExamLink(): void
+    {
+        [$groupA, $groupB] = $this->insertGroupPair('Aynı Ders');
+        (new \App\Services\LessonService())->combineLesson(new \App\DTOs\CombineLessonDTO(
+            parentId: $groupA, childId: $groupB, itemsToRemove: [], semester: 'Güz', academicYear: '2025 - 2026'
+        ));
+        $examLinks = (new \App\Models\LessonCombination())->get()->where(['child_lesson_id' => ['in' => [$groupA, $groupB]], '!type' => 'lesson'])->all();
+        $this->assertSame([], $examLinks);
+    }
+
+    /** #4: Kök (bağlı olmayan) ders için sınav bağı kaldırma isteği reddedilmeli, sınav bozulmamalı. */
+    public function testDeletingExamLinkOfRootIsRejected(): void
+    {
+        $child = $this->insertExtraLesson('Bağlı Ders');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $child, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        $this->saveFinalWithClassroom($this->lessonId);
+
+        try {
+            (new \App\Services\LessonService())->deleteExamParentLesson(new \App\DTOs\DeleteCombineLessonDTO($this->lessonId, 'exam', 'Güz', '2025 - 2026', \App\Enums\ExamType::FINAL));
+            $this->fail('Kök ders için bağ kaldırma reddedilmeliydi');
+        } catch (\Exception $e) {
+            $this->assertStringContainsString('bağlı değil', $e->getMessage());
+        }
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $this->lessonId));
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $child));
+        $this->assertSame($this->lessonId, $this->examParentOf($child));
+    }
+
+    /** #6: 2. grubun sayfasında 1. grubun sınav bağları gösterilmeli; kaldırma 1. grup id'si ile yapılır. */
+    public function testExamCombinationsOfSecondGroupComeFromFirstGroup(): void
+    {
+        [$groupA, $groupB] = $this->insertGroupPair('Gruplu Ders');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $groupA, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+
+        $combinations = (new \App\Repositories\LessonRepository())->getExamCombinationsByType($groupB, 'Güz', '2025 - 2026');
+
+        $this->assertSame($groupA, $combinations['lessonId']);
+        $this->assertArrayHasKey($this->lessonId, $combinations['parents']);
+        $this->assertSame([\App\Enums\ExamType::FINAL], $combinations['parents'][$this->lessonId]['examTypes']);
+
+        // 2. grubun id'si ile gönderilen kaldırma isteği 1. grubun bağını kaldırır
+        (new \App\Services\LessonService())->deleteExamParentLesson(new \App\DTOs\DeleteCombineLessonDTO($groupB, 'exam', 'Güz', '2025 - 2026', \App\Enums\ExamType::FINAL));
+        $this->assertNull($this->examParentOf($groupA));
     }
 
     public function testDailyExamLimitWarnsOnThirdExamOfSameDay(): void

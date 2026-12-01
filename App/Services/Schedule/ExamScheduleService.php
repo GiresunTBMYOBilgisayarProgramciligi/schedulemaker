@@ -92,8 +92,8 @@ class ExamScheduleService extends ScheduleService
         $taughtIds = array_values(array_unique(array_filter(array_map(fn($a) => (int)$a->lesson_id, $assignments))));
         $observerLessonIds = $this->getItemLessonIds($schedule->items);
 
-        $taughtParentMap = $this->mapToExamParents($taughtIds, $semester, $academicYear);
-        $observerParentMap = $this->mapToExamParents($observerLessonIds, $semester, $academicYear);
+        $taughtParentMap = $this->mapToExamParents($taughtIds, $schedule->type, $semester, $academicYear);
+        $observerParentMap = $this->mapToExamParents($observerLessonIds, $schedule->type, $semester, $academicYear);
         $lessons = $this->indexLessons(array_merge(array_values($taughtParentMap), array_values($observerParentMap)));
 
         // Hocanın dersleri: slot başına tek kayıt
@@ -260,13 +260,15 @@ class ExamScheduleService extends ScheduleService
     }
 
     /**
-     * Ders id'lerini sınav birleştirmesindeki parent id'lerine çevirir (birleştirilmemiş ders kendisine eşlenir).
+     * Ders id'lerini verilen sınav türündeki sınav birleştirmesinin parent id'lerine çevirir
+     * (birleştirilmemiş ders kendisine eşlenir).
      *
      * @param int[] $lessonIds
+     * @param string $examType Sınav türü (ExamType değeri)
      * @return array<int,int> [lesson_id => exam parent lesson_id]
      * @throws Exception
      */
-    private function mapToExamParents(array $lessonIds, string $semester, string $academicYear): array
+    private function mapToExamParents(array $lessonIds, string $examType, string $semester, string $academicYear): array
     {
         $map = array_combine($lessonIds, $lessonIds) ?: [];
         if (empty($lessonIds)) {
@@ -274,7 +276,7 @@ class ExamScheduleService extends ScheduleService
         }
         $combinations = (new LessonCombination())->get()->where([
             'child_lesson_id' => ['in' => $lessonIds],
-            'type' => 'exam',
+            'type' => $examType,
             'semester' => $semester,
             'academic_year' => $academicYear,
         ])->all();
@@ -394,7 +396,7 @@ class ExamScheduleService extends ScheduleService
 
                 // ── 1. Program ve Ders Owner'larını Belirle ──────────────────────
                 // Kapsam (kök ders, grup kardeşleri, sınav birleştirmeleri) Lesson::getExamScope'tan gelir
-                $examScope = $lesson->getExamScope($semester, $academicYear);
+                $examScope = $lesson->getExamScope($targetSchedule->type, $semester, $academicYear);
                 $mainLesson = reset($examScope);
 
                 // Aynı program/yarıyıl tek program owner olur
@@ -670,6 +672,237 @@ class ExamScheduleService extends ScheduleService
             return DeleteScheduleResult::failure($e->getMessage());
         }
     }
+    /**
+     * Sınav birleştirmesinden ayrılan dersin (ve grup kardeşlerinin) yalnızca kendi sınav kayıtlarını kaldırır.
+     * Birleşik sınavın üst dersi, diğer bağlı dersleri, derslik ve gözetmen kayıtları korunur.
+     * Bağlantı (lesson_combinations) silinmeden ÖNCE çağrılmalıdır; kapsam mevcut bağlantıdan hesaplanır.
+     *
+     * - Ayrılan derslerin ders (lesson) programlarındaki kayıtlar silinir.
+     * - Program kayıtları: aynı program/yarıyılda birleşik sınavda kalan başka ders varsa kayıt o derse
+     *   devredilir (program sınavı görmeye devam eder), yoksa silinir.
+     * - Ayrılan dersi gösteren derslik/gözetmen kayıtları (olağan durumda olmaz) kök derse devredilir.
+     *
+     * @return int[] Etkilenen schedule ID'leri
+     * @throws Exception Kilitli kayıt varsa
+     */
+    public function detachLessonFromCombinedExam(Lesson $lesson, ExamType $examType, string $semester, string $academicYear): array
+    {
+        $type = $examType->value;
+        $leaving = [];
+        foreach ($lesson->getExamGroupLessons() as $member) {
+            $leaving[(int) $member->id] = $member;
+        }
+
+        $rootId = $lesson->getExamRootLessonId($type, $semester, $academicYear);
+        if ($rootId === (int) $lesson->id) {
+            // Ders bu türde bir derse bağlı değil (kendisi kök); ayrılacak bir birleşik sınav yok
+            throw new Exception($lesson->getFullName(addCode: true) . " " . $examType->label() . " programında bir derse bağlı değil.");
+        }
+        $root = (new Lesson())->find($rootId);
+        $remaining = $root ? array_diff_key($root->getExamScope($type, $semester, $academicYear), $leaving) : [];
+
+        return $this->reassignExamItems($leaving, $remaining, $type, $semester, $academicYear, $remaining ? (int) array_key_first($remaining) : null);
+    }
+
+    /**
+     * Ders silinmeden önce, dersin yer aldığı birleşik/gruplu sınavlarda yalnızca o dersin payını ayırır.
+     * Her sınav türü ve dönem için:
+     * - Ders tek başına sınavsa bir şey yapılmaz (kayıtları wipeResourceSchedules ile silinir).
+     * - Grupsuz kök dersse birleşik sınav silinir (alt derslerin bağı FK ile kalkar); bir şey yapılmaz.
+     * - Ders gruplu ve ilk grupsa (bağlantılar ilk grupta tutulur) sınav bağlantıları sıradaki gruba devredilir.
+     * - Dersin kayıtları silinir; program, derslik ve gözetmen kayıtları sınavda kalan bir derse
+     *   (önce grup kardeşine) devredilir. Böylece kalan grupların ve bağlı derslerin sınavı korunur.
+     *
+     * @throws Exception Kilitli kayıt varsa
+     */
+    public function releaseLessonExamsBeforeDelete(Lesson $lesson): void
+    {
+        $lessonId = (int) $lesson->id;
+        $members = $lesson->getExamGroupLessons();
+        $groupOthers = array_values(array_filter($members, fn(Lesson $m) => (int) $m->id !== $lessonId));
+        $successor = ($members && (int) $members[0]->id === $lessonId) ? ($groupOthers[0] ?? null) : null;
+
+        foreach ($this->examPeriodsOf($lessonId) as [$type, $semester, $academicYear]) {
+            $remaining = array_diff_key($lesson->getExamScope($type, $semester, $academicYear), [$lessonId => true]);
+            if (empty($remaining)) {
+                continue;
+            }
+            $isRoot = $lesson->getExamRootLessonId($type, $semester, $academicYear) === $lessonId;
+            if ($isRoot && empty($groupOthers)) {
+                continue;
+            }
+
+            if ($successor) {
+                $this->moveExamLinks($lessonId, (int) $successor->id, $type, $semester, $academicYear);
+            }
+
+            // Devralacak ders sırası: önce grup kardeşleri, sonra kapsamdaki diğer dersler (kök önce)
+            $ordered = [];
+            foreach ($groupOthers as $groupMember) {
+                if (isset($remaining[(int) $groupMember->id])) {
+                    $ordered[(int) $groupMember->id] = $remaining[(int) $groupMember->id];
+                }
+            }
+            $ordered += $remaining;
+
+            $this->reassignExamItems([$lessonId => $lesson], $ordered, $type, $semester, $academicYear, (int) array_key_first($ordered));
+        }
+    }
+
+    /**
+     * Dersin sınav programı veya sınav birleştirmesi bulunan (sınav türü, dönem, akademik yıl) üçlüleri.
+     *
+     * @return array<int, array{0: string, 1: string, 2: string}>
+     */
+    private function examPeriodsOf(int $lessonId): array
+    {
+        $examTypes = ExamType::values();
+        $placeholders = implode(',', array_fill(0, count($examTypes), '?'));
+        $stmt = Database::getConnection()->prepare(
+            "SELECT type, semester, academic_year FROM schedules
+              WHERE owner_type = ? AND owner_id = ? AND type IN ($placeholders)
+             UNION
+             SELECT type, semester, academic_year FROM lesson_combinations
+              WHERE (child_lesson_id = ? OR parent_lesson_id = ?) AND type IN ($placeholders)"
+        );
+        $stmt->execute([OwnerType::LESSON->value, $lessonId, ...$examTypes, $lessonId, $lessonId, ...$examTypes]);
+
+        return array_map(fn(array $row) => [$row['type'], $row['semester'], $row['academic_year']], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /**
+     * Bir dersin verilen sınav türü ve dönemdeki sınav bağlantılarını (alt ders ve üst ders olarak) başka derse devreder.
+     * Gruplu derslerde bağlantılar ilk grupta tutulduğundan, ilk grup silinirken sıradaki gruba aktarmak için kullanılır.
+     *
+     * @throws Exception
+     */
+    private function moveExamLinks(int $fromId, int $toId, string $type, string $semester, string $academicYear): void
+    {
+        $base = ['type' => $type, 'semester' => $semester, 'academic_year' => $academicYear];
+
+        $toHasParent = (new LessonCombination())->get()->where($base + ['child_lesson_id' => $toId])->first() !== null;
+        foreach ((new LessonCombination())->get()->where($base + ['child_lesson_id' => $fromId])->all() as $link) {
+            if ($toHasParent || (int) $link->parent_lesson_id === $toId) {
+                $link->delete();
+                continue;
+            }
+            $link->child_lesson_id = $toId;
+            $link->update();
+        }
+
+        foreach ((new LessonCombination())->get()->where($base + ['parent_lesson_id' => $fromId])->all() as $link) {
+            if ((int) $link->child_lesson_id === $toId) {
+                $link->delete();
+                continue;
+            }
+            $link->parent_lesson_id = $toId;
+            $link->update();
+        }
+    }
+
+    /**
+     * Verilen sınav türü/dönemindeki tüm sınav kayıtlarında $leaving derslerini gösterenleri ayırır:
+     * - Ayrılan dersin kendi ders (lesson) programındaki kayıtlar silinir.
+     * - Program kayıtları aynı program/yarıyıldaki kalan derse devredilir, yoksa silinir.
+     * - Diğer kayıtlar (derslik, gözetmen, başka dersin programı) $fallbackHeirId'ye devredilir, yoksa silinir.
+     *
+     * @param array<int, Lesson> $leaving Ayrılan dersler
+     * @param array<int, Lesson> $remaining Sınavda kalan dersler (öncelik sırasıyla)
+     * @return int[] Etkilenen schedule ID'leri
+     * @throws Exception Kilitli kayıt varsa
+     */
+    private function reassignExamItems(array $leaving, array $remaining, string $type, string $semester, string $academicYear, ?int $fallbackHeirId): array
+    {
+        $heirByProgram = [];
+        foreach ($remaining as $remainingLesson) {
+            $heirByProgram["{$remainingLesson->program_id}|{$remainingLesson->semester_no}"] ??= (int) $remainingLesson->id;
+        }
+
+        $affected = [];
+        foreach ($this->findExamItemsReferencing(array_keys($leaving), $type, $semester, $academicYear) as $item) {
+            $schedule = $item->schedule ?? (new Schedule())->find($item->schedule_id);
+            if (!$schedule) {
+                continue;
+            }
+            if (!empty($item->detail['is_locked'])) {
+                throw new Exception("Kilitli sınav kaydı bulunduğu için işlem yapılamaz.");
+            }
+
+            if ($schedule->owner_type === OwnerType::LESSON->value && isset($leaving[(int) $schedule->owner_id])) {
+                $heirId = null;
+            } elseif ($schedule->owner_type === OwnerType::PROGRAM->value) {
+                $heirId = $heirByProgram["{$schedule->owner_id}|{$schedule->semester_no}"] ?? null;
+            } else {
+                $heirId = $fallbackHeirId;
+            }
+
+            if ($heirId) {
+                $data = $item->data;
+                foreach ($data as &$entry) {
+                    if (isset($leaving[(int) ($entry['lesson_id'] ?? 0)])) {
+                        $entry['lesson_id'] = $heirId;
+                    }
+                }
+                unset($entry);
+                $item->data = $data;
+                $item->update();
+            } else {
+                $item->delete();
+            }
+            $affected[] = (int) $schedule->id;
+        }
+
+        $affected = array_values(array_unique($affected));
+        if ($affected) {
+            $this->touchSchedules($affected);
+        }
+        return $affected;
+    }
+
+    /**
+     * Verilen sınav türü ve dönemdeki, data alanında verilen derslerden birini gösteren tüm kayıtlar.
+     * data serialize edilmiş dizi olduğundan önce SQL LIKE ile daraltılır, ardından PHP'de doğrulanır.
+     *
+     * @param int[] $lessonIds
+     * @return ScheduleItem[]
+     */
+    private function findExamItemsReferencing(array $lessonIds, string $type, string $semester, string $academicYear): array
+    {
+        if (empty($lessonIds)) {
+            return [];
+        }
+        $likes = [];
+        $params = [$type, $semester, $academicYear];
+        foreach ($lessonIds as $id) {
+            $id = (int) $id;
+            $likes[] = 'si.data LIKE ?';
+            $params[] = '%"lesson_id";i:' . $id . ';%';
+            $likes[] = 'si.data LIKE ?';
+            $params[] = '%"lesson_id";s:' . strlen((string) $id) . ':"' . $id . '";%';
+        }
+        $stmt = Database::getConnection()->prepare(
+            "SELECT si.id FROM schedule_items si JOIN schedules s ON s.id = si.schedule_id
+              WHERE s.type = ? AND s.semester = ? AND s.academic_year = ? AND (" . implode(' OR ', $likes) . ")"
+        );
+        $stmt->execute($params);
+        $ids = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        if (empty($ids)) {
+            return [];
+        }
+
+        $wanted = array_flip(array_map('intval', $lessonIds));
+        $items = [];
+        foreach ((new ScheduleItem())->get()->where(['id' => ['in' => $ids]])->with('schedule')->all() as $item) {
+            foreach ((array) $item->data as $entry) {
+                if (isset($wanted[(int) ($entry['lesson_id'] ?? 0)])) {
+                    $items[] = $item;
+                    break;
+                }
+            }
+        }
+        return $items;
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // Sınav Sibling
     // ─────────────────────────────────────────────────────────────────────────
@@ -715,7 +948,7 @@ class ExamScheduleService extends ScheduleService
         // İlgili ders ID'lerini bul (kapsam kuralı Lesson::getExamScope'ta)
         $lessonId = $primaryItem?->data[0]['lesson_id'] ?? $baseItem->data[0]['lesson_id'] ?? null;
         $lesson = $lessonId ? (new Lesson())->find($lessonId) : null;
-        $relatedLessonIds = $lesson ? $lesson->getExamAllLinkedLessonIds($schedule->semester, $schedule->academic_year) : [];
+        $relatedLessonIds = $lesson ? $lesson->getExamAllLinkedLessonIds($schedule->type, $schedule->semester, $schedule->academic_year) : [];
 
         // 1. Aynı zaman dilimindeki sınav item'larını getir ve filtrele
         $candidates = (new ScheduleItem())
@@ -763,7 +996,12 @@ class ExamScheduleService extends ScheduleService
                 }
                 $itemSchedule = $scheduleCache[$schedId];
 
-                if ($itemSchedule && ExamType::isExamType($itemSchedule->type)) {
+                // Yalnızca aynı sınav türü ve dönemdeki kayıtlar kardeştir; başka sınav türündeki
+                // (ör. vize/final) aynı saatli kayıtlar silme/taşımada etkilenmemelidir
+                if ($itemSchedule
+                    && $itemSchedule->type === $schedule->type
+                    && $itemSchedule->semester === $schedule->semester
+                    && $itemSchedule->academic_year === $schedule->academic_year) {
                     if (!in_array($item->id, $siblingIds)) {
                         $siblings[] = $item;
                         $siblingIds[] = $item->id;
