@@ -51,7 +51,10 @@ Sistemde bulunan roller, yetki seviyelerine göre yukarıdan aşağıya (100 -> 
 *   **Ekleme:** Kendi birimine `manager` ve `submanager`, kendi bölümüne `department_head`. Ayrıca `MANAGE_LESSONS` / `MANAGE_SCHEDULE` (veya daha üst) kaskad yetkilileri.
 *   **Düzenleme:** Kendi birimine `manager` ve `submanager`, kendi bölümüne `department_head`. Dersin hocası kendi dersini güncelleyebilir. Ayrıca `MANAGE_LESSONS` / `MANAGE_SCHEDULE` (veya daha üst) özel yetkilileri.
 *   **Silme:** Kendi biriminde `manager` ve `submanager`, kendi bölümünde `department_head` ile `MANAGE_LESSONS` / `MANAGE_SCHEDULE` (veya daha üst) özel yetkilileri.
-*   **Ders Birleştirme (Combine):** Sadece `admin`, `manager`, `submanager` ve `MANAGE_LESSONS` / `MANAGE_SCHEDULE` özel yetkisine sahip olan kullanıcılar.
+*   **Ders/Sınav Birleştirme (Combine):** `admin`, `manager`, `submanager` (kendi birimi), `department_head` (kendi bölümü) ve `MANAGE_LESSONS` / `MANAGE_SCHEDULE` özel yetkisine sahip kullanıcılar, kapsamlarındaki derslerde birleştirme yapabilir (#134).
+    *   **Kapsam:** Dersin kendisi kullanıcının birimi/bölümü/yetki alanındaysa **ya da dersin (aktif dönemdeki) hocası kullanıcının hocalarındansa** ders kapsamdadır. Kullanıcının hocaları: kadrosu kullanıcının biriminde/bölümünde olanlar ve o dönem orada ders verenler (`user_affiliations`). Böylece bölüm başkanı, kendi bölümünün hocalarının başka bölümlerde verdiği dersleri de birleştirebilir.
+    *   **İki ders arasında:** Birleştirmede (ders veya sınav) iki dersten **birinin** kapsamda olması yeterlidir. Bağ kaldırılırken de alt dersin veya üst dersin kapsamda olması yeterlidir.
+    *   Kullanıcının kapsamı dışındaki bir dersin programını değiştiren birleştirme/bağ kaldırma işlemleri loglanır (`Başka bölümün dersini etkileyen birleştirme işlemi`).
 
 ### Kullanıcı İşlemleri (`UserPolicy`)
 *   **Listeleme:** `manager`, `submanager`, `department_head`.

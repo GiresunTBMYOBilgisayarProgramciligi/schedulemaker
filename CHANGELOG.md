@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-> **Veritabanı güncellemesi gerekli:** `update-database.sql` içindeki "Sınav birleştirmesi sınav türüne göre" bölümü çalıştırılmalıdır. Mevcut `exam` bağlantıları ara sınava (`midterm-exam`) aktarılır; ders birleştirmesi olan dersler için final ve bütünleme bağlantıları da kurulur, yalnızca sınav birleştirmesi olanlar ara sınavda kalır.
+> **Veritabanı güncellemesi gerekli:** `update-database.sql` içindeki "Sınav birleştirmesi sınav türüne göre" ve "Hoca bağlantıları (user_affiliations) döneme göre" bölümleri çalıştırılmalıdır. Hoca bağlantıları ders atamalarından dönem bazında yeniden oluşturulur. Mevcut `exam` bağlantıları ara sınava (`midterm-exam`) aktarılır; ders birleştirmesi olan dersler için final ve bütünleme bağlantıları da kurulur, yalnızca sınav birleştirmesi olanlar ara sınavda kalır.
 
 ### Added
 - **Sınav Analizleri Sayfası** (`/admin/examanalysis`, Takvim İşlemleri menüsü, yönetici grubu):
@@ -12,6 +12,13 @@
 - **Gözetmen Görev Sayısı** (#60): Sınav gözetmeni seçim listesinde her hocanın düzenlenen sınav türündeki gözetmenlik görevi sayısı gösterilir ("· 3 görev"); aynı gün dersi/sınavı olma sıralaması korunarak, eşit durumda daha az görevli hoca üstte listelenir. Sayım Sınav Analizleri ile aynı kaynaktan gelir (`UserRepository::getExamDutyStats` artık isteğe bağlı `userIds` filtresi alır).
 
 ### Changed
+- **Ders/sınav birleştirme yetkileri genişletildi** (#134): Bölüm başkanı (ve aynı şekilde alt yönetici ile `MANAGE_LESSONS`/`MANAGE_SCHEDULE` yetkilileri) kendi bölümünün hocalarının başka bölümlerde verdiği derslerle birleştirme yapabilir.
+  - Bir ders, kendisi kullanıcının kapsamındaysa ya da hocası kullanıcının hocalarındansa (kadrosu veya o dönem ders verdiği yerler) kapsamdadır (`LessonPolicy::combine`).
+  - Ders ve sınav birleştirmede iki dersten birinin kapsamda olması yeterlidir; bağ kaldırma alt dersin veya üst dersin tarafından yapılabilir (`LessonController::authorizeCombineLessons`). Önceden iki dersin de kullanıcının bölümünde olması gerekiyordu.
+  - Kullanıcının kapsamı dışındaki bir dersi etkileyen birleştirme ve bağ kaldırma işlemleri loglanır.
+  - Ders sayfasında birleştirme yetkisi olmayan kullanıcıya bağlantı rozetleri kaldırma düğmesi olmadan gösterilir.
+- **Hoca bağlantıları döneme göre** (`user_affiliations.semester`, `academic_year`): Bağlantılar ders atamalarından türetilir ve atama yapıldığında, hoca değiştiğinde, atama kaldırıldığında, dersin bölümü/programı değiştiğinde, ders silindiğinde ve kullanıcının kadrosu değiştiğinde yeniden hesaplanır (`UserAffiliationRepository::rebuild`). Önceden kayıtlar yalnızca ekleniyor, hiç silinmiyordu; hoca bir kez ders verdiği bölüme kalıcı olarak bağlı kalıyordu.
+  - Bölüm başkanı/birim hoca listeleri, kullanıcı ve hoca programı yetkileri aktif dönemin bağlantılarını kullanır; hoca programı yetkisi ve gözetmen havuzu programın kendi dönemine bakar.
 - **Sınav birleştirmesi sınav türüne özel**: `lesson_combinations.type` artık `'exam'` yerine sınav türünü (`midterm-exam`, `final-exam`, `makeup-exam`) tutar. Ara sınavda birleştirilen dersler finalde ayrı kalabilir; bir türdeki bağlantıyı kaldırmak diğer türlerin sınav programını bozmaz.
   - Kullanılmayan `/ajax/getExamCombinableLessons` uç noktası (`LessonController::getExamCombinableLessons`, `LessonService::getExamCombinableLessonsForSelect`) kaldırıldı; sınav birleştirme aday listesi ders sayfasında `LessonRepository::getExamCombineLessonList` ile gelir.
   - Ders sayfasındaki "Sınav Birleştir" modalına sınav türü seçimi eklendi; bağlı dersler her sınav türü için ayrı rozetle gösterilir ve rozet yalnızca o türün bağlantısını kaldırır.

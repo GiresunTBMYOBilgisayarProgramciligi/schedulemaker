@@ -13,6 +13,7 @@ use App\DTOs\LoginDTO;
 use App\DTOs\BulkDeleteDTO;
 use App\DTOs\BulkUpdateDTO;
 use App\DTOs\BulkActionResultDTO;
+use App\Repositories\UserAffiliationRepository;
 use App\Repositories\UserRepository;
 use App\Core\Database;
 use App\Core\Gate;
@@ -305,6 +306,8 @@ class UserService extends BaseService
         try {
             return Database::transaction(function () use ($user, $excluded) {
                 $user->update($excluded);
+                // Kadro (birim/bölüm/program) değişmiş olabilir; hocanın bağlantıları yeniden hesaplanır
+                (new UserAffiliationRepository())->rebuild([(int) $user->id]);
                 $this->logger->info("Kullanıcı güncellendi: {$user->getFullName()} (ID: {$user->id})", $this->logContext([
                     'target_user_id' => $user->id,
                     'mail'           => $user->mail,

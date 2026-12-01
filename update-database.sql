@@ -28,3 +28,36 @@ SELECT l.parent_lesson_id, l.child_lesson_id, t.exam_type, l.semester, l.academi
 
 ALTER TABLE lesson_combinations
     MODIFY type ENUM('lesson', 'midterm-exam', 'final-exam', 'makeup-exam') NOT NULL;
+
+
+-- ============================================================================
+-- Hoca bağlantıları (user_affiliations) döneme göre: semester ve academic_year eklendi (#134).
+-- Kayıtlar ders atamalarından (lesson_assignments) türetildiğinden tüm tablo yeniden oluşturulur:
+-- hocanın kadrosu dışındaki birim/bölüm/programda o dönem verdiği her ders için bir kayıt.
+-- ============================================================================
+ALTER TABLE user_affiliations
+    ADD COLUMN semester ENUM('Güz', 'Bahar', 'Yaz') NULL AFTER program_id,
+    ADD COLUMN academic_year VARCHAR(12) NULL AFTER semester;
+
+-- Aynı yerde birden fazla dönem ders veren hoca için birden çok kayıt olacağından benzersiz anahtar dönemi içermeli.
+-- Yeni anahtar eskisi kaldırılmadan önce eklenir (user_id yabancı anahtarı bir indekse ihtiyaç duyar).
+ALTER TABLE user_affiliations
+    ADD UNIQUE KEY uq_user_affiliation_period (user_id, unit_id, department_id, program_id, semester, academic_year);
+
+ALTER TABLE user_affiliations DROP INDEX uq_user_affiliation;
+
+DELETE FROM user_affiliations;
+
+INSERT INTO user_affiliations (user_id, unit_id, department_id, program_id, semester, academic_year)
+SELECT DISTINCT la.lecturer_id, d.unit_id, d.id, l.program_id, la.semester, la.academic_year
+  FROM lesson_assignments la
+  JOIN lessons l ON l.id = la.lesson_id
+  JOIN users u ON u.id = la.lecturer_id
+  LEFT JOIN programs p ON p.id = l.program_id
+  LEFT JOIN departments d ON d.id = COALESCE(l.department_id, p.department_id)
+ WHERE (d.id IS NOT NULL OR l.program_id IS NOT NULL)
+   AND NOT (u.unit_id <=> d.unit_id AND u.department_id <=> d.id AND u.program_id <=> l.program_id);
+
+ALTER TABLE user_affiliations
+    MODIFY semester ENUM('Güz', 'Bahar', 'Yaz') NOT NULL,
+    MODIFY academic_year VARCHAR(12) NOT NULL;

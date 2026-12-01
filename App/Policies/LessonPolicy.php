@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Models\User;
 use App\Models\Lesson;
 use App\Models\Department;
+use App\Repositories\LessonAssignmentRepository;
 use App\Enums\PermissionType;
 use App\Enums\UserRole;
 
@@ -139,30 +140,90 @@ class LessonPolicy extends BasePolicy
 
     /**
      * Ders/sınav birleştirme yetkisi.
-     * Model olarak Lesson verilirse dersin birim/bölüm/program kapsamına göre,
+     * Model olarak Lesson verilirse ders kullanıcının birleştirme kapsamındaysa izin verir (bkz. {@see inCombineScope});
      * sınıf adı verilirse (ders henüz bilinmiyorsa) herhangi bir kapsamdaki yetkiye göre karar verir.
+     *
+     * İki dersi birleştirirken (veya bağlarını kaldırırken) derslerden birinin kapsamda olması yeterlidir;
+     * bu kontrol LessonController tarafından yapılır (#134).
      */
     public function combine(User $user, $model = null): bool
     {
         if ($model instanceof Lesson) {
-            if ($this->hasRole($user, UserRole::SubManager)) {
-                $lessonUnitId = $model->department ? $model->department->unit_id : (new Department())->find($model->department_id)?->unit_id;
-                if (is_null($user->unit_id) || $user->unit_id == $lessonUnitId) {
-                    return true;
-                }
-            }
-
-            if ($this->hasExactRole($user, UserRole::DepartmentHead) && $user->department_id == $model->department_id) {
-                return true;
-            }
-
-            return $this->hasCascadePermission($user, PermissionType::MANAGE_LESSONS->value, $model) ||
-                   $this->hasCascadePermission($user, PermissionType::MANAGE_SCHEDULE->value, $model);
+            return $this->inCombineScope($user, $model);
         }
 
         return $this->hasRole($user, UserRole::DepartmentHead) ||
                $this->hasAnyPermission($user, PermissionType::MANAGE_LESSONS->value) ||
                $this->hasAnyPermission($user, PermissionType::MANAGE_SCHEDULE->value);
+    }
+
+    /**
+     * Dersin kullanıcının birleştirme kapsamında olup olmadığı:
+     *  - dersin kendisi kullanıcının biriminde/bölümünde/yetkili olduğu kapsamdaysa, ya da
+     *  - dersin (aktif dönemdeki) hocası kullanıcının hocalarındansa: hocanın kadrosu veya o dönem
+     *    ders verdiği yerler (user_affiliations) kullanıcının birimi/bölümü/yetkili olduğu kapsamdaysa.
+     * Böylece bölüm başkanı kendi bölümünün hocalarının başka bölümlerde verdiği dersleri de birleştirebilir.
+     */
+    private function inCombineScope(User $user, Lesson $lesson): bool
+    {
+        if ($this->hasRole($user, UserRole::SubManager)) {
+            $lessonUnitId = $lesson->department ? $lesson->department->unit_id : (new Department())->find($lesson->department_id)?->unit_id;
+            if (is_null($user->unit_id) || $user->unit_id == $lessonUnitId) {
+                return true;
+            }
+        }
+
+        if ($this->hasExactRole($user, UserRole::DepartmentHead) && $user->department_id == $lesson->department_id) {
+            return true;
+        }
+
+        if ($this->hasCascadePermission($user, PermissionType::MANAGE_LESSONS->value, $lesson) ||
+            $this->hasCascadePermission($user, PermissionType::MANAGE_SCHEDULE->value, $lesson)) {
+            return true;
+        }
+
+        $lecturer = $lesson->lecturer
+            ?? (new LessonAssignmentRepository())->findActiveAssignmentForLesson((int) $lesson->id)?->lecturer;
+        return $lecturer instanceof User && $this->lecturerInScope($user, $lecturer);
+    }
+
+    /**
+     * Hocanın kadrosu veya aktif dönemde ders verdiği yerlerden biri kullanıcının kapsamında mı?
+     */
+    private function lecturerInScope(User $user, User $lecturer): bool
+    {
+        $places = [[
+            'unit_id' => $lecturer->unit_id,
+            'department_id' => $lecturer->department_id,
+            'program_id' => $lecturer->program_id,
+        ]];
+        foreach ($lecturer->getAffiliations() as $affiliation) {
+            $places[] = [
+                'unit_id' => $affiliation->unit_id,
+                'department_id' => $affiliation->department_id,
+                'program_id' => $affiliation->program_id,
+            ];
+        }
+
+        $isSubManager = $this->hasRole($user, UserRole::SubManager);
+        $isDepartmentHead = $this->hasExactRole($user, UserRole::DepartmentHead);
+        foreach ($places as $place) {
+            if (empty($place['unit_id']) && empty($place['department_id']) && empty($place['program_id'])) {
+                continue;
+            }
+            if ($isSubManager && !is_null($user->unit_id) && $user->unit_id == $place['unit_id']) {
+                return true;
+            }
+            if ($isDepartmentHead && !empty($user->department_id) && $user->department_id == $place['department_id']) {
+                return true;
+            }
+            $data = array_filter($place);
+            if ($this->hasCascadePermission($user, PermissionType::MANAGE_LESSONS->value, null, $data) ||
+                $this->hasCascadePermission($user, PermissionType::MANAGE_SCHEDULE->value, null, $data)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

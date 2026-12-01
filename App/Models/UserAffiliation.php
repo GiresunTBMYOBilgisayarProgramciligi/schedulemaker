@@ -9,6 +9,8 @@ class UserAffiliation extends Model
     public ?int $unit_id = null;
     public ?int $department_id = null;
     public ?int $program_id = null;
+    public string $semester;
+    public string $academic_year;
 
     protected string $table_name = 'user_affiliations';
 

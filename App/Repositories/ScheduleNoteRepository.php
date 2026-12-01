@@ -63,6 +63,8 @@ class ScheduleNoteRepository extends BaseRepository
             'program_id'    => $programId,
             'academic_year' => $academicYear,
             'semester'      => $semester,
+            'aff_academic_year' => $academicYear,
+            'aff_semester'      => $semester,
         ]);
         $lecturerIds = array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
 
@@ -117,7 +119,8 @@ class ScheduleNoteRepository extends BaseRepository
         $stmt = $this->db->prepare("
             SELECT id FROM users WHERE unit_id = :unit1
             UNION
-            SELECT user_id FROM user_affiliations WHERE unit_id = :unit2
+            SELECT user_id FROM user_affiliations
+             WHERE unit_id = :unit2 AND academic_year = :aff_academic_year AND semester = :aff_semester
             UNION
             SELECT la.lecturer_id
             FROM lesson_assignments la
@@ -135,6 +138,8 @@ class ScheduleNoteRepository extends BaseRepository
             'unit3'         => $unitId,
             'academic_year' => $academicYear,
             'semester'      => $semester,
+            'aff_academic_year' => $academicYear,
+            'aff_semester'      => $semester,
         ]);
         $lecturerIds = array_values(array_unique(array_filter(array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN)))));
 

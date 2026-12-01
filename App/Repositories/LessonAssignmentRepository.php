@@ -33,9 +33,13 @@ class LessonAssignmentRepository extends BaseRepository
         ])->first();
 
         if ($existing) {
+            $previousLecturerId = (int) $existing->lecturer_id;
             $existing->lecturer_id = $lecturerId;
             $existing->update();
-            EventDispatcher::getInstance()->dispatch(new LessonAssignedEvent($existing));
+            EventDispatcher::getInstance()->dispatch(new LessonAssignedEvent(
+                $existing,
+                $previousLecturerId !== $lecturerId ? $previousLecturerId : null
+            ));
             return $existing;
         }
 
@@ -69,7 +73,11 @@ class LessonAssignmentRepository extends BaseRepository
         ])->first();
 
         if ($existing) {
-            return $existing->delete();
+            $lecturerId = (int) $existing->lecturer_id;
+            $deleted = $existing->delete();
+            // Hocanın bu dönemdeki bağlantıları kalan atamalarına göre yeniden hesaplanır
+            (new UserAffiliationRepository())->rebuild([$lecturerId], $semester, $academicYear);
+            return $deleted;
         }
 
         return false;
