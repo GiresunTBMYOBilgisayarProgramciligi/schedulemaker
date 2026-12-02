@@ -145,11 +145,14 @@ class LessonPolicy extends BasePolicy
      *
      * İki dersi birleştirirken (veya bağlarını kaldırırken) derslerden birinin kapsamda olması yeterlidir;
      * bu kontrol LessonController tarafından yapılır (#134).
+     *
+     * @param array{semester: string, academic_year: string}|null $period İşlemin dönemi; hoca ve hocanın
+     *        bağlantıları bu döneme göre belirlenir. Verilmezse aktif dönem kullanılır.
      */
-    public function combine(User $user, $model = null): bool
+    public function combine(User $user, $model = null, ?array $period = null): bool
     {
         if ($model instanceof Lesson) {
-            return $this->inCombineScope($user, $model);
+            return $this->inCombineScope($user, $model, $period['semester'] ?? null, $period['academic_year'] ?? null);
         }
 
         return $this->hasRole($user, UserRole::DepartmentHead) ||
@@ -160,11 +163,11 @@ class LessonPolicy extends BasePolicy
     /**
      * Dersin kullanıcının birleştirme kapsamında olup olmadığı:
      *  - dersin kendisi kullanıcının biriminde/bölümünde/yetkili olduğu kapsamdaysa, ya da
-     *  - dersin (aktif dönemdeki) hocası kullanıcının hocalarındansa: hocanın kadrosu veya o dönem
+     *  - dersin (işlemin dönemindeki) hocası kullanıcının hocalarındansa: hocanın kadrosu veya o dönem
      *    ders verdiği yerler (user_affiliations) kullanıcının birimi/bölümü/yetkili olduğu kapsamdaysa.
      * Böylece bölüm başkanı kendi bölümünün hocalarının başka bölümlerde verdiği dersleri de birleştirebilir.
      */
-    private function inCombineScope(User $user, Lesson $lesson): bool
+    private function inCombineScope(User $user, Lesson $lesson, ?string $semester = null, ?string $academicYear = null): bool
     {
         if ($this->hasRole($user, UserRole::SubManager)) {
             $lessonUnitId = $lesson->department ? $lesson->department->unit_id : (new Department())->find($lesson->department_id)?->unit_id;
@@ -182,22 +185,28 @@ class LessonPolicy extends BasePolicy
             return true;
         }
 
-        $lecturer = $lesson->lecturer
-            ?? (new LessonAssignmentRepository())->findActiveAssignmentForLesson((int) $lesson->id)?->lecturer;
-        return $lecturer instanceof User && $this->lecturerInScope($user, $lecturer);
+        $hasPeriod = $semester !== null && $academicYear !== null;
+        if ($hasPeriod) {
+            // Dersin yüklü hocası başka bir dönemin olabilir; işlemin dönemindeki atama esas alınır
+            $lecturer = (new LessonAssignmentRepository())->findByLessonAndPeriod((int) $lesson->id, $semester, $academicYear)?->lecturer;
+        } else {
+            $lecturer = $lesson->lecturer
+                ?? (new LessonAssignmentRepository())->findActiveAssignmentForLesson((int) $lesson->id)?->lecturer;
+        }
+        return $lecturer instanceof User && $this->lecturerInScope($user, $lecturer, $semester, $academicYear);
     }
 
     /**
-     * Hocanın kadrosu veya aktif dönemde ders verdiği yerlerden biri kullanıcının kapsamında mı?
+     * Hocanın kadrosu veya verilen dönemde (varsayılan aktif dönem) ders verdiği yerlerden biri kullanıcının kapsamında mı?
      */
-    private function lecturerInScope(User $user, User $lecturer): bool
+    private function lecturerInScope(User $user, User $lecturer, ?string $semester = null, ?string $academicYear = null): bool
     {
         $places = [[
             'unit_id' => $lecturer->unit_id,
             'department_id' => $lecturer->department_id,
             'program_id' => $lecturer->program_id,
         ]];
-        foreach ($lecturer->getAffiliations() as $affiliation) {
+        foreach ($lecturer->getAffiliations($semester, $academicYear) as $affiliation) {
             $places[] = [
                 'unit_id' => $affiliation->unit_id,
                 'department_id' => $affiliation->department_id,

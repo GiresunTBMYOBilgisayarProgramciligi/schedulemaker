@@ -102,11 +102,16 @@ class LessonCombinePermissionTest extends BaseTestCase
         return $ids;
     }
 
-    /** LessonController::authorizeCombineLessons (private) çağrısı */
+    /** LessonController::authorizeCombineLessons (private) çağrısı; dönem verilmezse aktif dönem */
     private function authorizeCombine(int ...$lessonIds): array
     {
+        return $this->authorizeCombineIn($this->semester, $this->academicYear, ...$lessonIds);
+    }
+
+    private function authorizeCombineIn(string $semester, string $academicYear, int ...$lessonIds): array
+    {
         $method = new \ReflectionMethod(LessonController::class, 'authorizeCombineLessons');
-        return $method->invoke(new LessonController(), 'Birleştirme yetkiniz yok', ...$lessonIds);
+        return $method->invoke(new LessonController(), 'Birleştirme yetkiniz yok', $semester, $academicYear, ...$lessonIds);
     }
 
     // ── Hoca bağlantıları (user_affiliations) ──────────────────────────────────
@@ -245,6 +250,29 @@ class LessonCombinePermissionTest extends BaseTestCase
         // İki ders de kapsam dışı: reddedilir
         $this->expectException(AuthorizationException::class);
         $this->authorizeCombine($bankLesson1, $bankLesson2);
+    }
+
+    public function testCombineScopeUsesLecturerOfOperationPeriod(): void
+    {
+        $head = $this->createUser('department_head', $this->bpDeptId);
+        $bpLecturer = $this->createUser('lecturer', $this->bpDeptId, $this->bpProgramId);
+        $bankLecturer = $this->createUser('lecturer', $this->bankDeptId, $this->bankProgramId);
+        // Bankacılık dersi aktif dönemde Bankacılık hocasında, başka bir dönemde BP hocasında
+        $bankLesson1 = $this->createLesson($this->bankDeptId, $this->bankProgramId, $bankLecturer);
+        $bankLesson2 = $this->createLesson($this->bankDeptId, $this->bankProgramId, $bankLecturer);
+        $otherYear = '1999 - 2000';
+        (new LessonAssignmentRepository())->upsert($bankLesson1, $bpLecturer, $this->semester, $otherYear);
+        (new LessonAssignmentRepository())->upsert($bankLesson2, $bpLecturer, $this->semester, $otherYear);
+
+        $this->actAs($head);
+        // Aktif dönemde iki Bankacılık dersi de kapsam dışı
+        try {
+            $this->authorizeCombineIn($this->semester, $this->academicYear, $bankLesson1, $bankLesson2);
+            $this->fail('Aktif dönemde iki ders de kapsam dışı olmalı');
+        } catch (AuthorizationException) {
+        }
+        // İşlemin döneminde dersler BP hocasında: izin verilir
+        $this->assertSame([], $this->authorizeCombineIn($this->semester, $otherYear, $bankLesson1, $bankLesson2));
     }
 
     public function testLecturerCannotCombineEvenOwnLessons(): void
