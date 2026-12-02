@@ -35,6 +35,10 @@
 - Esnek sınav kuralları `ExamScheduleService` dışına, `App\Services\Schedule\ExamRules` altında ayrı kural sınıflarına taşındı (`ExamWarningRule`, `DailyExamLimitRule`, `AdjacentClassOverlapRule`, `ExamWarningService`).
 
 ### Fixed
+- Geçişte (`update-database.sql`) gruplu derslerin 2., 3. gruplarına kurulmuş sınav bağları ilk gruba taşınır; aksi halde bu bağlar ders sayfasında görünmüyor ve kaldırılamıyordu. Aynı dersin grupları arasındaki bağlar silinir, oluşan zincirler kök derse düzleştirilir. Bölüm tekrar çalıştırılabilir.
+- Sınav birleştirmede bağlanan dersin program takviminde aynı saatte başka bir dersin sınavı varsa kayıt sessizce atlanıyordu; artık açıklayıcı hata verilir ve birleştirme geri alınır (`ScheduleSyncService::syncExamChildFromParent`).
+- Birleştirme yetkisinde hoca ve hocanın bağlantıları aktif dönem yerine işlemin dönemine göre belirlenir.
+- Gruplu derslerde sınav bağı 2. grup üzerinden kaldırılırken yetki kontrolü ilk grubun bağı üzerinden yapılır.
 - Gruplu bir dersin bir grubu silindiğinde (veya içe aktarmada başka derse taşındığında) kardeş kayıt silme nedeniyle diğer grupların ve birleşik sınavın tamamı siliniyordu. Artık yalnızca silinen grubun payı ayrılır: ilk grup silinirse sınav bağlantıları sıradaki gruba devredilir; program, derslik ve gözetmen kayıtları sınavda kalan derse devredilir (`ExamScheduleService::releaseLessonExamsBeforeDelete`).
 - `transferCombinations` hedef ders aynı türde başka bir derse bağlıyken unique kısıt hatası veriyordu; bu satırlar artık taşınmaz.
 - Ders bağı kaldırıldığında (`deleteParentLesson`) dersin tüm dönem ve sınav türlerindeki programları siliniyor, sınav bağı devam ettiği hâlde birleşik sınavın tamamı da gidiyordu; artık yalnızca o dönemin ders programı temizlenir (`ScheduleService::wipeResourceSchedules` isteğe bağlı filtre alır). Ders birleştirmede de yalnızca o dönemin programları temizlenir.
