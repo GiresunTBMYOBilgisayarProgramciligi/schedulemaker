@@ -321,15 +321,20 @@ class LessonController extends Controller
         if (empty($dto->id)) {
             throw new Exception("Bağlantısı silinecek dersin id numarası belirtilmemiş");
         }
+        // Gruplu derslerde sınav bağı ilk grupta tutulur: 2. grup üzerinden gelen istekte ders koduyla ilk grup
+        // bulunur ve işlem onunla yapılır (servis de aynı şekilde ilk gruba çevirir).
+        $lesson = (new Lesson())->find($dto->id) ?: throw new Exception("Sınav ebeveyni silinecek ders bulunamadı");
+        $examLessonId = (int) $lesson->getExamGroupLessons()[0]->id;
+
         // Bağ, alt dersin veya o türdeki üst dersin tarafından kaldırılabilir
         $parentId = $dto->examType
-            ? $this->findCombinationParentId($dto->id, $dto->examType->value, $dto->semester, $dto->academicYear)
+            ? $this->findCombinationParentId($examLessonId, $dto->examType->value, $dto->semester, $dto->academicYear)
             : null;
-        $outOfScope = $this->authorizeCombineLessons("Sınav birleştirmesi kaldırma yetkiniz yok", $dto->semester, $dto->academicYear, $dto->id, (int) $parentId);
+        $outOfScope = $this->authorizeCombineLessons("Sınav birleştirmesi kaldırma yetkiniz yok", $dto->semester, $dto->academicYear, $examLessonId, (int) $parentId);
         (new LessonService())->deleteExamParentLesson($dto);
         $this->logOutOfScopeCombine('sınav birleştirmesi kaldırma', $outOfScope, [
             'parent_lesson_id' => $parentId,
-            'child_lesson_id' => $dto->id,
+            'child_lesson_id' => $examLessonId,
             'exam_type' => $dto->examType?->value,
         ]);
 

@@ -275,6 +275,40 @@ class LessonCombinePermissionTest extends BaseTestCase
         $this->assertSame([], $this->authorizeCombineIn($this->semester, $otherYear, $bankLesson1, $bankLesson2));
     }
 
+    public function testRemovingExamLinkViaSecondGroupUsesFirstGroupAndParentScope(): void
+    {
+        $head = $this->createUser('department_head', $this->bpDeptId);
+        $bpLecturer = $this->createUser('lecturer', $this->bpDeptId, $this->bpProgramId);
+        $bankLecturer = $this->createUser('lecturer', $this->bankDeptId, $this->bankProgramId);
+        $root = $this->createLesson($this->bpDeptId, $this->bpProgramId, $bpLecturer);
+        // Bankacılıkta iki gruplu ders; sınav bağı ilk grupta
+        $code = 'GRP' . rand(10000, 99999);
+        $groups = [];
+        foreach ([1, 2] as $groupNo) {
+            $groups[] = $this->insert('lessons', [
+                'code' => $code, 'name' => 'Gruplu Ders', 'group_no' => $groupNo,
+                'department_id' => $this->bankDeptId, 'program_id' => $this->bankProgramId, 'semester_no' => 1,
+            ]);
+            (new LessonAssignmentRepository())->upsert(end($groups), $bankLecturer, $this->semester, $this->academicYear);
+        }
+        $this->insert('lesson_combinations', [
+            'parent_lesson_id' => $root, 'child_lesson_id' => $groups[0], 'type' => 'final-exam',
+            'semester' => $this->semester, 'academic_year' => $this->academicYear,
+        ]);
+
+        // Başkan yalnızca üst dersin kapsamında; istek 2. grubun id'siyle gelir
+        $this->actAs($head);
+        $result = (new LessonController())->deleteExamParentLesson([
+            // Arayüz gibi dönem gönderilmez; DTO aktif dönemi kullanır
+            'id' => $groups[1], 'exam_type' => 'final-exam',
+        ]);
+
+        $this->assertSame('success', $result['status']);
+        $stmt = $this->getDb()->prepare("SELECT COUNT(*) FROM lesson_combinations WHERE child_lesson_id = ? AND type = 'final-exam'");
+        $stmt->execute([$groups[0]]);
+        $this->assertSame(0, (int) $stmt->fetchColumn(), 'İlk grubun sınav bağı kaldırılmalı');
+    }
+
     public function testLecturerCannotCombineEvenOwnLessons(): void
     {
         $lecturer = $this->createUser('lecturer', $this->bpDeptId, $this->bpProgramId);
