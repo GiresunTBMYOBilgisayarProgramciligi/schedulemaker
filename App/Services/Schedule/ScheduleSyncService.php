@@ -76,6 +76,13 @@ class ScheduleSyncService extends BaseService
                 continue;
             }
 
+            // Aynı birleşik sınavın dersleri: bu derslerden birinin aynı saatteki kaydı ortak sınavdır
+            $examScopeIds = array_map('intval', array_keys(
+                $parentLesson->getExamScope($parentSchedule->type, $parentSchedule->semester, $parentSchedule->academic_year)
+            ));
+            $examScopeIds[] = (int) $parentLesson->id;
+            $examScopeIds[] = (int) $childLesson->id;
+
             // Child ders ve program owner'ları
             $owners = [
                 ['type' => 'lesson', 'id' => $childLesson->id, 'semester_no' => null],
@@ -115,7 +122,22 @@ class ScheduleSyncService extends BaseService
                         'end_time' => $item->end_time,
                     ])->first();
                     if ($existingSlotItem) {
-                        continue;
+                        $existingLessonIds = array_map(
+                            fn($slotData) => (int) ($slotData['lesson_id'] ?? 0),
+                            $existingSlotItem->data ?? []
+                        );
+                        if (array_intersect($existingLessonIds, $examScopeIds)) {
+                            continue;
+                        }
+                        // Aynı saatte birleşik sınavla ilgisi olmayan bir dersin sınavı var: gerçek çakışma.
+                        // Sessizce atlanırsa child'ın sınavı program takviminde görünmez.
+                        $conflictLesson = (new Lesson())->where(['id' => $existingLessonIds[0] ?? 0])->with(['program'])->first();
+                        throw new \Exception(
+                            $childLesson->getFullName(addCode: true, addProgram: true)
+                            . " için sınav aynı saatte ({$item->start_time}) "
+                            . ($conflictLesson?->getFullName(addCode: true, addProgram: true) ?? 'başka bir dersin')
+                            . " sınavıyla çakışıyor. Birleştirmeden önce bu sınavı taşıyın."
+                        );
                     }
                     $affectedScheduleIds[] = (int) $childSchedule->id;
 

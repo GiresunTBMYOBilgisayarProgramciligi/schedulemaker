@@ -516,6 +516,31 @@ class ExamScheduleServiceTest extends BaseTestCase
     }
 
     /**
+     * Bağlanan dersin program takviminde aynı saatte birleşik sınavla ilgisi olmayan bir dersin sınavı varsa
+     * kayıt sessizce atlanmamalı; birleştirme açıklayıcı hatayla reddedilmeli.
+     */
+    public function testCombineExamRejectsWhenChildProgramHasOtherExamAtSameTime(): void
+    {
+        $otherScheduleId = $this->insertProgramSchedule(2);
+        $child = $this->insertExtraLesson('Bağlanacak Ders', 2);
+        $other = $this->insertExtraLesson('Aynı Saatte Sınavı Olan Ders', 2);
+        $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 2, '10:00:00', '11:00:00')]);
+        $this->service->saveExamScheduleItems([$this->makeExamDto($other, 2, '10:00:00', '11:00:00', null, $otherScheduleId)]);
+
+        try {
+            (new \App\Services\LessonService())->combineExamLesson(new \App\DTOs\CombineExamLessonDTO(
+                $this->lessonId, $child, \App\Enums\ExamType::FINAL, 'Güz', '2025 - 2026'
+            ));
+            $this->fail('Çakışan sınav varken birleştirme reddedilmeli');
+        } catch (\Exception $e) {
+            // İşlem Database::transaction içinde olduğundan canlıda bağ ve kayıtlar geri alınır
+            // (testte dış transaction test sınıfına ait olduğu için geri alma burada doğrulanamaz).
+            $this->assertStringContainsString('Aynı Saatte Sınavı Olan Ders', $e->getMessage());
+            $this->assertStringContainsString('çakışıyor', $e->getMessage());
+        }
+    }
+
+    /**
      * Ders bağı kaldırılınca sınav bağı ve birleşik sınav programı korunmalı.
      */
     public function testDeletingLessonLinkKeepsCombinedExam(): void
