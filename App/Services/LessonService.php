@@ -24,6 +24,7 @@ use App\DTOs\DeleteCombineLessonDTO;
 use App\DTOs\ScheduleItemDTO;
 use function App\Helpers\getSettingValue;
 use function App\Helpers\getSemesterNumbers;
+use App\Repositories\UserAffiliationRepository;
 use App\Repositories\LessonRepository;
 use App\Repositories\ProgramRepository;
 use App\Repositories\LessonAssignmentRepository;
@@ -218,6 +219,8 @@ class LessonService extends BaseService
         try {
             return Database::transaction(function () use ($lesson) {
                 $lesson->update();
+                // Dersin bölümü/programı değişmiş olabilir; atanan hocaların bağlantıları yeniden hesaplanır
+                (new UserAffiliationRepository())->rebuildForLesson((int) $lesson->id);
                 $this->logger->info('Ders güncellendi', $this->logContext([
                     'lesson_id'   => $lesson->id,
                     'lesson_code' => $lesson->code,
@@ -289,7 +292,11 @@ class LessonService extends BaseService
 
             // 5. Kalan schedule kayıtlarını temizle ve kaynağı sil
             $this->scheduleService->wipeResourceSchedules('lesson', $source->id);
+            $affiliationRepo = new UserAffiliationRepository();
+            $sourceLecturerIds = $affiliationRepo->lecturerIdsOfLesson((int) $source->id);
             $source->delete();
+            // Kaynağın atamaları silindi (CASCADE); hocaların bağlantıları yeniden hesaplanır
+            $affiliationRepo->rebuild($sourceLecturerIds);
         });
 
         $this->logger->info('Ders birleştirme tamamlandı', $this->logContext([
@@ -329,8 +336,11 @@ class LessonService extends BaseService
                 // 2. Derse ait kalan tüm schedule (program) kayıtlarını temizle
                 $this->scheduleService->wipeResourceSchedules('lesson', $lesson->id);
 
-                // 3. Dersi sil
+                // 3. Dersi sil; atamalar CASCADE ile silindiğinden hocaların bağlantıları yeniden hesaplanır
+                $affiliationRepo = new UserAffiliationRepository();
+                $lecturerIds = $affiliationRepo->lecturerIdsOfLesson((int) $lesson->id);
                 $lesson->delete();
+                $affiliationRepo->rebuild($lecturerIds);
             });
 
             $this->logger->info('Ders başarıyla silindi', $this->logContext($lessonContext));

@@ -3,7 +3,6 @@
 namespace App\Repositories;
 
 use App\Models\User;
-use App\Models\UserAffiliation;
 use App\Enums\ExamType;
 use App\Enums\OwnerType;
 use App\Enums\UserRole;
@@ -229,8 +228,8 @@ class UserRepository extends BaseRepository
         $model = new $this->modelClass;
         $users = $model->get()->where(['department_id' => $deptId])->with(['department', 'program', 'unit'])->all();
 
-        $affiliations = (new UserAffiliation())->get()->where(['department_id' => $deptId])->all();
-        $affiliatedUserIds = array_unique(array_column($affiliations, 'user_id'));
+        // Aktif dönemde bu bölümde ders veren diğer bölümlerin hocaları
+        $affiliatedUserIds = (new UserAffiliationRepository())->findUserIdsBy(['department_id' => $deptId]);
 
         if (!empty($affiliatedUserIds)) {
             $affiliatedUsers = (new $this->modelClass)->get()->where([
@@ -276,8 +275,8 @@ class UserRepository extends BaseRepository
             'role' => ["in" => UserRole::getAcademicRoles()]
         ])->all();
 
-        $affiliations = (new UserAffiliation())->get()->where(['department_id' => $deptId])->all();
-        $affiliatedUserIds = array_unique(array_column($affiliations, 'user_id'));
+        // Aktif dönemde bu bölümde ders veren diğer bölümlerin hocaları
+        $affiliatedUserIds = (new UserAffiliationRepository())->findUserIdsBy(['department_id' => $deptId]);
 
         if (!empty($affiliatedUserIds)) {
             $affiliatedUsers = (new $this->modelClass)->get()->where([
@@ -354,8 +353,8 @@ class UserRepository extends BaseRepository
         if ($programId > 0) $affFilters['program_id'] = $programId;
 
         if (!empty($affFilters)) {
-            $affiliations = (new UserAffiliation())->get()->where($affFilters)->all();
-            $affiliatedUserIds = array_unique(array_column($affiliations, 'user_id'));
+            // Aktif dönemde burada ders veren diğer birimlerin hocaları
+            $affiliatedUserIds = (new UserAffiliationRepository())->findUserIdsBy($affFilters);
 
             if (!empty($affiliatedUserIds)) {
                 $affiliatedUsers = (new $this->modelClass)->get()->where([

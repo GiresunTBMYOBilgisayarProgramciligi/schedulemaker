@@ -447,7 +447,7 @@ class AvailabilityService extends BaseService
 
         $unitIds = match ($schedule->owner_type) {
             OwnerType::PROGRAM->value => [(new Program())->where(['id' => $schedule->owner_id])->with(['department'])->first()?->department?->unit_id],
-            OwnerType::USER->value => (new User())->find($schedule->owner_id)?->getRelatedUnitIds() ?? [],
+            OwnerType::USER->value => (new User())->find($schedule->owner_id)?->getRelatedUnitIds($schedule->semester ?: null, $schedule->academic_year ?: null) ?? [],
             OwnerType::LESSON->value => [(new Lesson())->where(['id' => $schedule->owner_id])->with(['department'])->first()?->department?->unit_id],
             default => [],
         };

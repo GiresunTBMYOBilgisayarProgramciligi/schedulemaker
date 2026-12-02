@@ -119,6 +119,8 @@ $examLinkBadge = fn(ExamType $examType) => [
                                 <?php
                                 // ── Bağlı Olduğu Ders (ders bağlantısı + sınav türü bazında sınav bağlantıları) ──
                                 // Bağlantı kaldırılırken her zaman alt dersin (child) id'si gönderilir.
+                                // Bağı kaldırma yetkisi: bağın iki tarafından biri kapsamda olmalı; görüntülenen ders bir taraftır
+                                $canCombine = Gate::check("combine", $lesson);
                                 $parentLinks = [];
                                 if ($lesson->parentLesson) {
                                     $parentLinks[$lesson->parentLesson->id] = [
@@ -165,6 +167,10 @@ $examLinkBadge = fn(ExamType $examType) => [
                                                         <?= $link['lesson']->getFullName(addCode: true, addProgram: true) ?>
                                                     </a>
                                                     <?php foreach ($link['badges'] as $badge): ?>
+                                                        <?php if (!$canCombine): ?>
+                                                            <span class="badge <?= $badge['class'] ?>"><?= e($badge['label']) ?></span>
+                                                            <?php continue; ?>
+                                                        <?php endif; ?>
                                                         <form action="<?= $badge['action'] ?>" method="post"
                                                             class="d-inline ajaxDeleteParentLesson" title="<?= e($badge['title']) ?>">
                                                             <input type="hidden" name="id" value="<?= $link['childId'] ?>">
@@ -187,7 +193,7 @@ $examLinkBadge = fn(ExamType $examType) => [
                             </dl>
                         </div>
                         <div class="card-footer text-end">
-                            <?php if (Gate::check("combine", $lesson)): ?>
+                            <?php if ($canCombine): ?>
                                 <button type="button" class="btn btn-primary" data-bs-toggle="modal"
                                     data-bs-target="#CombineLessonModal">Ders Birleştir
                                 </button>

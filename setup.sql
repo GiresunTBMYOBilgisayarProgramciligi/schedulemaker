@@ -90,11 +90,13 @@ create table if not exists user_affiliations
     unit_id       INT,
     department_id INT,
     program_id    INT,
+    semester      ENUM('Güz', 'Bahar', 'Yaz') NOT NULL, -- ders atamasının dönemi
+    academic_year VARCHAR(12) NOT NULL,
     CONSTRAINT fk_ua_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_ua_unit FOREIGN KEY (unit_id) REFERENCES units(id) ON DELETE CASCADE,
     CONSTRAINT fk_ua_department FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE,
     CONSTRAINT fk_ua_program FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE,
-    UNIQUE KEY uq_user_affiliation (user_id, unit_id, department_id, program_id)
+    UNIQUE KEY uq_user_affiliation_period (user_id, unit_id, department_id, program_id, semester, academic_year)
 ) ENGINE = INNODB;
 
 create table if not exists departments

@@ -516,6 +516,31 @@ class ExamScheduleServiceTest extends BaseTestCase
     }
 
     /**
+     * Bağlanan dersin program takviminde aynı saatte birleşik sınavla ilgisi olmayan bir dersin sınavı varsa
+     * kayıt sessizce atlanmamalı; birleştirme açıklayıcı hatayla reddedilmeli.
+     */
+    public function testCombineExamRejectsWhenChildProgramHasOtherExamAtSameTime(): void
+    {
+        $otherScheduleId = $this->insertProgramSchedule(2);
+        $child = $this->insertExtraLesson('Bağlanacak Ders', 2);
+        $other = $this->insertExtraLesson('Aynı Saatte Sınavı Olan Ders', 2);
+        $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 2, '10:00:00', '11:00:00')]);
+        $this->service->saveExamScheduleItems([$this->makeExamDto($other, 2, '10:00:00', '11:00:00', null, $otherScheduleId)]);
+
+        try {
+            (new \App\Services\LessonService())->combineExamLesson(new \App\DTOs\CombineExamLessonDTO(
+                $this->lessonId, $child, \App\Enums\ExamType::FINAL, 'Güz', '2025 - 2026'
+            ));
+            $this->fail('Çakışan sınav varken birleştirme reddedilmeli');
+        } catch (\Exception $e) {
+            // İşlem Database::transaction içinde olduğundan canlıda bağ ve kayıtlar geri alınır
+            // (testte dış transaction test sınıfına ait olduğu için geri alma burada doğrulanamaz).
+            $this->assertStringContainsString('Aynı Saatte Sınavı Olan Ders', $e->getMessage());
+            $this->assertStringContainsString('çakışıyor', $e->getMessage());
+        }
+    }
+
+    /**
      * Ders bağı kaldırılınca sınav bağı ve birleşik sınav programı korunmalı.
      */
     public function testDeletingLessonLinkKeepsCombinedExam(): void
@@ -547,6 +572,40 @@ class ExamScheduleServiceTest extends BaseTestCase
 
         $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $this->lessonId));
         $this->assertCount(1, $this->finalItemsOf(OwnerType::PROGRAM->value, $this->progId, 1));
+    }
+
+    /**
+     * Birleşik sınavın bir alt dersi silinince üst ders ve diğer alt derslerin sınavı korunmalı;
+     * kök (üst) ders silinince ise alt derslerin sınavı da silinmeli (#140).
+     */
+    public function testDeletingExamChildKeepsOthersButDeletingRootRemovesChildExams(): void
+    {
+        $otherProg = $this->insert('programs', ['name' => 'Exam Prog ' . rand(1000, 9999), 'department_id' => $this->deptId, 'active' => 1]);
+        $childIn = fn(int $progId, string $name) => $this->insert('lessons', [
+            'name' => $name, 'code' => 'CHD' . rand(1000, 9999), 'hours' => 2, 'department_id' => $this->deptId,
+            'program_id' => $progId, 'building_id' => $this->buildingId,
+            'classroom_type' => ClassroomType::CLASSROOM->value, 'semester_no' => 1, 'type' => 1,
+        ]);
+        $deletedChild = $childIn($otherProg, 'Silinecek Alt Ders');
+        $keptChild = $childIn($otherProg, 'Kalan Alt Ders');
+        foreach ([$deletedChild, $keptChild] as $child) {
+            $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $child, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        }
+        $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 2, '10:00:00', '11:00:00')]);
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $keptChild));
+
+        $lessonService = new \App\Services\LessonService();
+        $lessonService->deleteLesson((new \App\Models\Lesson())->find($deletedChild));
+
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $this->lessonId), 'Üst dersin sınavı korunmalı');
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::LESSON->value, $keptChild), 'Diğer alt dersin sınavı korunmalı');
+        $this->assertCount(1, $this->finalItemsOf(OwnerType::PROGRAM->value, $otherProg, 1), 'Ortak program kaydı kalan derse devredilmeli');
+
+        // Kök ders silinince alt derslerin sınavı da silinir
+        $lessonService->deleteLesson((new \App\Models\Lesson())->find($this->lessonId));
+
+        $this->assertSame([], $this->finalItemsOf(OwnerType::LESSON->value, $keptChild), 'Kök silinince alt dersin sınavı silinmeli');
+        $this->assertSame([], $this->finalItemsOf(OwnerType::PROGRAM->value, $otherProg, 1));
     }
 
     /** @return int[] [grup A id, grup B id] */

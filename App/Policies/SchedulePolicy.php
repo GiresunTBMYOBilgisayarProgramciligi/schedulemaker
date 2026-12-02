@@ -43,7 +43,8 @@ class SchedulePolicy extends BasePolicy
             case 'user':
                 $scheduleUser = (new User())->where(["id" => $schedule->owner_id])->with(['department'])->first();
                 if ($scheduleUser) {
-                    $affiliations = $scheduleUser->getAffiliations();
+                    // Bağlantılar programın dönemine göre (o dönem hocanın ders verdiği yerler)
+                    $affiliations = $scheduleUser->getAffiliations($schedule->semester ?: null, $schedule->academic_year ?: null);
                     
                     if ($this->hasRole($user, UserRole::SubManager)) {
                         if (is_null($user->unit_id)) return true;
@@ -213,7 +214,8 @@ class SchedulePolicy extends BasePolicy
                 }
                 $scheduleUser = (new User())->where(["id" => $schedule->owner_id])->with(['department'])->first();
                 if ($scheduleUser) {
-                    $affiliations = $scheduleUser->getAffiliations();
+                    // Bağlantılar programın dönemine göre (o dönem hocanın ders verdiği yerler)
+                    $affiliations = $scheduleUser->getAffiliations($schedule->semester ?: null, $schedule->academic_year ?: null);
                     if ($this->hasRole($user, UserRole::SubManager)) {
                         if (is_null($user->unit_id)) return true;
                         if ($scheduleUser->department_id && $scheduleUser->department && $scheduleUser->department->unit_id == $user->unit_id) return true;

@@ -6,6 +6,7 @@ use App\Core\Model;
 use App\Core\Gate;
 use App\Enums\UserRole;
 use App\Enums\OwnerType;
+use App\Repositories\UserAffiliationRepository;
 use function App\Helpers\getSettingValue;
 use Exception;
 
@@ -52,16 +53,26 @@ class User extends Model
         return $this->getFullName();
     }
 
-    public function getAffiliations(): array
+    /**
+     * Hocanın kadrosu dışında ders verdiği birim/bölüm/program bağlantıları.
+     * Bağlantılar döneme göre tutulur; dönem verilmezse aktif dönem kullanılır (ve sonuç önbelleğe alınır).
+     *
+     * @return UserAffiliation[]
+     */
+    public function getAffiliations(?string $semester = null, ?string $academicYear = null): array
     {
-        if (!empty($this->affiliations)) {
+        $isActivePeriod = $semester === null && $academicYear === null;
+        if ($isActivePeriod && !empty($this->affiliations)) {
             return $this->affiliations;
         }
         if (!$this->id) {
             return [];
         }
-        $this->affiliations = (new UserAffiliation())->get()->where(['user_id' => $this->id])->all();
-        return $this->affiliations;
+        $affiliations = (new UserAffiliationRepository())->findForUser((int) $this->id, $semester, $academicYear);
+        if ($isActivePeriod) {
+            $this->affiliations = $affiliations;
+        }
+        return $affiliations;
     }
 
     public function getAffiliationsRelation(array $results, array $options = []): array
@@ -69,7 +80,11 @@ class User extends Model
         $userIds = array_unique(array_column($results, 'id'));
         if (empty($userIds)) return $results;
 
-        $affiliations = (new UserAffiliation())->get()->where(['user_id' => ['in' => $userIds]])->all();
+        $affiliations = (new UserAffiliationRepository())->findForUsers(
+            array_map('intval', $userIds),
+            $options['semester'] ?? null,
+            $options['academic_year'] ?? null
+        );
         $grouped = [];
         foreach ($affiliations as $aff) {
             $grouped[$aff->user_id][] = $aff;
@@ -352,17 +367,16 @@ class User extends Model
     }
 
     /**
-     * Kadrosunun bulunduğu birim ve ders verdiği diğer ilişkili birimlerin ID'lerini döndürür.
+     * Kadrosunun bulunduğu birim ve verilen dönemde (varsayılan aktif dönem) ders verdiği diğer birimlerin ID'leri.
      * @return array
      */
-    public function getRelatedUnitIds(): array
+    public function getRelatedUnitIds(?string $semester = null, ?string $academicYear = null): array
     {
         $ids = [];
         if ($this->unit_id) {
             $ids[] = $this->unit_id;
         }
-        $affiliations = (new UserAffiliation())->get()->where(['user_id' => $this->id])->all();
-        foreach ($affiliations as $affil) {
+        foreach ($this->getAffiliations($semester, $academicYear) as $affil) {
             if ($affil->unit_id) {
                 $ids[] = $affil->unit_id;
             }
@@ -371,17 +385,16 @@ class User extends Model
     }
 
     /**
-     * Kadrosunun bulunduğu bölüm ve ders verdiği diğer ilişkili bölümlerin ID'lerini döndürür.
+     * Kadrosunun bulunduğu bölüm ve verilen dönemde (varsayılan aktif dönem) ders verdiği diğer bölümlerin ID'leri.
      * @return array
      */
-    public function getRelatedDepartmentIds(): array
+    public function getRelatedDepartmentIds(?string $semester = null, ?string $academicYear = null): array
     {
         $ids = [];
         if ($this->department_id) {
             $ids[] = $this->department_id;
         }
-        $affiliations = (new UserAffiliation())->get()->where(['user_id' => $this->id])->all();
-        foreach ($affiliations as $affil) {
+        foreach ($this->getAffiliations($semester, $academicYear) as $affil) {
             if ($affil->department_id) {
                 $ids[] = $affil->department_id;
             }
@@ -390,17 +403,16 @@ class User extends Model
     }
 
     /**
-     * Kadrosunun bulunduğu program ve ders verdiği diğer ilişkili programların ID'lerini döndürür.
+     * Kadrosunun bulunduğu program ve verilen dönemde (varsayılan aktif dönem) ders verdiği diğer programların ID'leri.
      * @return array
      */
-    public function getRelatedProgramIds(): array
+    public function getRelatedProgramIds(?string $semester = null, ?string $academicYear = null): array
     {
         $ids = [];
         if ($this->program_id) {
             $ids[] = $this->program_id;
         }
-        $affiliations = (new UserAffiliation())->get()->where(['user_id' => $this->id])->all();
-        foreach ($affiliations as $affil) {
+        foreach ($this->getAffiliations($semester, $academicYear) as $affil) {
             if ($affil->program_id) {
                 $ids[] = $affil->program_id;
             }

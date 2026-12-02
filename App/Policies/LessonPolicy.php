@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Models\User;
 use App\Models\Lesson;
 use App\Models\Department;
+use App\Repositories\LessonAssignmentRepository;
 use App\Enums\PermissionType;
 use App\Enums\UserRole;
 
@@ -139,30 +140,99 @@ class LessonPolicy extends BasePolicy
 
     /**
      * Ders/sınav birleştirme yetkisi.
-     * Model olarak Lesson verilirse dersin birim/bölüm/program kapsamına göre,
+     * Model olarak Lesson verilirse ders kullanıcının birleştirme kapsamındaysa izin verir (bkz. {@see inCombineScope});
      * sınıf adı verilirse (ders henüz bilinmiyorsa) herhangi bir kapsamdaki yetkiye göre karar verir.
+     *
+     * İki dersi birleştirirken (veya bağlarını kaldırırken) derslerden birinin kapsamda olması yeterlidir;
+     * bu kontrol LessonController tarafından yapılır (#134).
+     *
+     * @param array{semester: string, academic_year: string}|null $period İşlemin dönemi; hoca ve hocanın
+     *        bağlantıları bu döneme göre belirlenir. Verilmezse aktif dönem kullanılır.
      */
-    public function combine(User $user, $model = null): bool
+    public function combine(User $user, $model = null, ?array $period = null): bool
     {
         if ($model instanceof Lesson) {
-            if ($this->hasRole($user, UserRole::SubManager)) {
-                $lessonUnitId = $model->department ? $model->department->unit_id : (new Department())->find($model->department_id)?->unit_id;
-                if (is_null($user->unit_id) || $user->unit_id == $lessonUnitId) {
-                    return true;
-                }
-            }
-
-            if ($this->hasExactRole($user, UserRole::DepartmentHead) && $user->department_id == $model->department_id) {
-                return true;
-            }
-
-            return $this->hasCascadePermission($user, PermissionType::MANAGE_LESSONS->value, $model) ||
-                   $this->hasCascadePermission($user, PermissionType::MANAGE_SCHEDULE->value, $model);
+            return $this->inCombineScope($user, $model, $period['semester'] ?? null, $period['academic_year'] ?? null);
         }
 
         return $this->hasRole($user, UserRole::DepartmentHead) ||
                $this->hasAnyPermission($user, PermissionType::MANAGE_LESSONS->value) ||
                $this->hasAnyPermission($user, PermissionType::MANAGE_SCHEDULE->value);
+    }
+
+    /**
+     * Dersin kullanıcının birleştirme kapsamında olup olmadığı:
+     *  - dersin kendisi kullanıcının biriminde/bölümünde/yetkili olduğu kapsamdaysa, ya da
+     *  - dersin (işlemin dönemindeki) hocası kullanıcının hocalarındansa: hocanın kadrosu veya o dönem
+     *    ders verdiği yerler (user_affiliations) kullanıcının birimi/bölümü/yetkili olduğu kapsamdaysa.
+     * Böylece bölüm başkanı kendi bölümünün hocalarının başka bölümlerde verdiği dersleri de birleştirebilir.
+     */
+    private function inCombineScope(User $user, Lesson $lesson, ?string $semester = null, ?string $academicYear = null): bool
+    {
+        if ($this->hasRole($user, UserRole::SubManager)) {
+            $lessonUnitId = $lesson->department ? $lesson->department->unit_id : (new Department())->find($lesson->department_id)?->unit_id;
+            if (is_null($user->unit_id) || $user->unit_id == $lessonUnitId) {
+                return true;
+            }
+        }
+
+        if ($this->hasExactRole($user, UserRole::DepartmentHead) && $user->department_id == $lesson->department_id) {
+            return true;
+        }
+
+        if ($this->hasCascadePermission($user, PermissionType::MANAGE_LESSONS->value, $lesson) ||
+            $this->hasCascadePermission($user, PermissionType::MANAGE_SCHEDULE->value, $lesson)) {
+            return true;
+        }
+
+        $hasPeriod = $semester !== null && $academicYear !== null;
+        if ($hasPeriod) {
+            // Dersin yüklü hocası başka bir dönemin olabilir; işlemin dönemindeki atama esas alınır
+            $lecturer = (new LessonAssignmentRepository())->findByLessonAndPeriod((int) $lesson->id, $semester, $academicYear)?->lecturer;
+        } else {
+            $lecturer = $lesson->lecturer
+                ?? (new LessonAssignmentRepository())->findActiveAssignmentForLesson((int) $lesson->id)?->lecturer;
+        }
+        return $lecturer instanceof User && $this->lecturerInScope($user, $lecturer, $semester, $academicYear);
+    }
+
+    /**
+     * Hocanın kadrosu veya verilen dönemde (varsayılan aktif dönem) ders verdiği yerlerden biri kullanıcının kapsamında mı?
+     */
+    private function lecturerInScope(User $user, User $lecturer, ?string $semester = null, ?string $academicYear = null): bool
+    {
+        $places = [[
+            'unit_id' => $lecturer->unit_id,
+            'department_id' => $lecturer->department_id,
+            'program_id' => $lecturer->program_id,
+        ]];
+        foreach ($lecturer->getAffiliations($semester, $academicYear) as $affiliation) {
+            $places[] = [
+                'unit_id' => $affiliation->unit_id,
+                'department_id' => $affiliation->department_id,
+                'program_id' => $affiliation->program_id,
+            ];
+        }
+
+        $isSubManager = $this->hasRole($user, UserRole::SubManager);
+        $isDepartmentHead = $this->hasExactRole($user, UserRole::DepartmentHead);
+        foreach ($places as $place) {
+            if (empty($place['unit_id']) && empty($place['department_id']) && empty($place['program_id'])) {
+                continue;
+            }
+            if ($isSubManager && !is_null($user->unit_id) && $user->unit_id == $place['unit_id']) {
+                return true;
+            }
+            if ($isDepartmentHead && !empty($user->department_id) && $user->department_id == $place['department_id']) {
+                return true;
+            }
+            $data = array_filter($place);
+            if ($this->hasCascadePermission($user, PermissionType::MANAGE_LESSONS->value, null, $data) ||
+                $this->hasCascadePermission($user, PermissionType::MANAGE_SCHEDULE->value, null, $data)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

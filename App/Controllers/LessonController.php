@@ -7,6 +7,8 @@ use App\Enums\UserRole;
 
 use App\Core\Controller;
 use App\Models\Lesson;
+use App\Models\LessonCombination;
+use App\Exceptions\AuthorizationException;
 use App\Models\Program;
 use App\Repositories\LessonRepository;
 use App\Repositories\ProgramRepository;
@@ -143,17 +145,69 @@ class LessonController extends Controller
 
 
     /**
-     * Verilen derslerin her biri için birleştirme yetkisini kontrol eder.
+     * Birleştirme (veya bağ kaldırma) yetkisini kontrol eder: verilen derslerden en az biri kullanıcının
+     * birleştirme kapsamında olmalıdır (#134). Böylece bölüm başkanı kendi dersini veya kendi hocasının
+     * dersini başka bölümdeki bir dersle birleştirebilir.
+     *
+     * @return Lesson[] Kullanıcının kapsamı dışında kalan dersler (programları bu işlemle değişebilir)
      * @throws Exception
      */
-    private function authorizeCombineLessons(string $message, int ...$lessonIds): void
+    private function authorizeCombineLessons(string $message, string $semester, string $academicYear, int ...$lessonIds): array
     {
         Gate::authorize('combine', Lesson::class, $message);
-        foreach (array_filter($lessonIds) as $lessonId) {
+        // Hoca ve hocanın bağlantıları işlemin dönemine göre belirlenir
+        $period = [
+            'semester' => $semester ?: getSettingValue('semester'),
+            'academic_year' => $academicYear ?: getSettingValue('academic_year'),
+        ];
+        $inScope = false;
+        $outOfScope = [];
+        foreach (array_unique(array_filter($lessonIds)) as $lessonId) {
             $lesson = (new Lesson())->where(['id' => $lessonId])->with(['department'])->first()
                 ?: throw new Exception("Ders bulunamadı");
-            Gate::authorize('combine', $lesson, $message);
+            if (Gate::check('combine', $lesson, $period)) {
+                $inScope = true;
+            } else {
+                $outOfScope[] = $lesson;
+            }
         }
+        if (!$inScope) {
+            throw new AuthorizationException($message);
+        }
+        return $outOfScope;
+    }
+
+    /**
+     * Kullanıcının kapsamı dışındaki bir dersi etkileyen birleştirme işlemini kayda geçirir.
+     *
+     * @param Lesson[] $outOfScopeLessons
+     */
+    private function logOutOfScopeCombine(string $action, array $outOfScopeLessons, array $context = []): void
+    {
+        if (empty($outOfScopeLessons)) {
+            return;
+        }
+        $this->logger()->info("Başka bölümün dersini etkileyen birleştirme işlemi: $action", $this->logContext($context + [
+            'out_of_scope_lessons' => array_map(fn(Lesson $l) => [
+                'lesson_id' => $l->id,
+                'lesson' => $l->getFullName(addCode: true),
+                'department_id' => $l->department_id,
+            ], $outOfScopeLessons),
+        ]));
+    }
+
+    /**
+     * Alt dersin verilen türdeki (ders veya sınav türü) birleştirmesinde bağlı olduğu üst dersin ID'si.
+     */
+    private function findCombinationParentId(int $childId, string $type, string $semester, string $academicYear): ?int
+    {
+        $link = (new LessonCombination())->get()->where([
+            'child_lesson_id' => $childId,
+            'type' => $type,
+            'semester' => $semester,
+            'academic_year' => $academicYear,
+        ])->first();
+        return $link ? (int) $link->parent_lesson_id : null;
     }
 
     /**
@@ -162,7 +216,7 @@ class LessonController extends Controller
     public function previewCombine(array $requestData): array
     {
         $dto = (new CombineLessonValidator())->getDTO($requestData);
-        $this->authorizeCombineLessons("Ders birleştirme yetkiniz yok", $dto->parentId, $dto->childId);
+        $this->authorizeCombineLessons("Ders birleştirme yetkiniz yok", $dto->semester, $dto->academicYear, $dto->parentId, $dto->childId);
         return (new LessonService())->previewCombineLesson($dto);
     }
 
@@ -172,13 +226,17 @@ class LessonController extends Controller
     public function combine(array $requestData): array
     {
         $dto = (new CombineLessonValidator())->getDTO($requestData);
-        $this->authorizeCombineLessons("Ders birleştirme yetkiniz yok", $dto->parentId, $dto->childId);
-        
+        $outOfScope = $this->authorizeCombineLessons("Ders birleştirme yetkiniz yok", $dto->semester, $dto->academicYear, $dto->parentId, $dto->childId);
+
         if (!$dto->parentId || !$dto->childId) {
             throw new Exception("Birleştirmek için dersler belirtilmemiş");
         }
 
         $warnings = (new LessonService())->combineLesson($dto);
+        $this->logOutOfScopeCombine('ders birleştirme', $outOfScope, [
+            'parent_lesson_id' => $dto->parentId,
+            'child_lesson_id' => $dto->childId,
+        ]);
 
         return [
             "msg"      => $this->messageWithWarnings("Dersler Başarıyla birleştirildi.", $warnings),
@@ -194,14 +252,20 @@ class LessonController extends Controller
     {
         $requestData['type'] = 'lesson';
         $dto = (new DeleteCombineLessonValidator())->getDTO($requestData);
-        $this->authorizeCombineLessons("Ders birleştirmesi kaldırma yetkiniz yok", $dto->id);
-        
+
         if (empty($dto->id)) {
             throw new Exception("Bağlantısı silinecek dersin id numarası belirtilmemiş");
         }
+        // Bağ, alt dersin veya üst dersin tarafından kaldırılabilir
+        $parentId = $this->findCombinationParentId($dto->id, 'lesson', $dto->semester, $dto->academicYear);
+        $outOfScope = $this->authorizeCombineLessons("Ders birleştirmesi kaldırma yetkiniz yok", $dto->semester, $dto->academicYear, $dto->id, (int) $parentId);
 
         (new LessonService())->deleteParentLesson($dto);
-        
+        $this->logOutOfScopeCombine('ders birleştirmesi kaldırma', $outOfScope, [
+            'parent_lesson_id' => $parentId,
+            'child_lesson_id' => $dto->id,
+        ]);
+
         return [
             "msg" => "Ders birleştirmesi başarıyla kaldırıldı.",
             "status" => "success",
@@ -216,13 +280,18 @@ class LessonController extends Controller
     public function combineExamLesson(array $requestData): array
     {
         $dto = (new CombineExamLessonValidator())->getDTO($requestData);
-        $this->authorizeCombineLessons("Sınav birleştirme yetkiniz yok", $dto->parentId, $dto->childId);
-        
+        $outOfScope = $this->authorizeCombineLessons("Sınav birleştirme yetkiniz yok", $dto->semester, $dto->academicYear, $dto->parentId, $dto->childId);
+
         if (empty($dto->parentId) || empty($dto->childId)) {
             throw new Exception("Birleştirmek için dersler belirtilmemiş");
         }
 
         $warnings = (new LessonService())->combineExamLesson($dto);
+        $this->logOutOfScopeCombine('sınav birleştirme', $outOfScope, [
+            'parent_lesson_id' => $dto->parentId,
+            'child_lesson_id' => $dto->childId,
+            'exam_type' => $dto->examType->value,
+        ]);
 
         return [
             "msg"      => $this->messageWithWarnings($dto->examType->label() . " için sınavlar başarıyla birleştirildi.", $warnings),
@@ -252,9 +321,23 @@ class LessonController extends Controller
         if (empty($dto->id)) {
             throw new Exception("Bağlantısı silinecek dersin id numarası belirtilmemiş");
         }
-        $this->authorizeCombineLessons("Sınav birleştirmesi kaldırma yetkiniz yok", $dto->id);
+        // Gruplu derslerde sınav bağı ilk grupta tutulur: 2. grup üzerinden gelen istekte ders koduyla ilk grup
+        // bulunur ve işlem onunla yapılır (servis de aynı şekilde ilk gruba çevirir).
+        $lesson = (new Lesson())->find($dto->id) ?: throw new Exception("Sınav ebeveyni silinecek ders bulunamadı");
+        $examLessonId = (int) $lesson->getExamGroupLessons()[0]->id;
+
+        // Bağ, alt dersin veya o türdeki üst dersin tarafından kaldırılabilir
+        $parentId = $dto->examType
+            ? $this->findCombinationParentId($examLessonId, $dto->examType->value, $dto->semester, $dto->academicYear)
+            : null;
+        $outOfScope = $this->authorizeCombineLessons("Sınav birleştirmesi kaldırma yetkiniz yok", $dto->semester, $dto->academicYear, $examLessonId, (int) $parentId);
         (new LessonService())->deleteExamParentLesson($dto);
-        
+        $this->logOutOfScopeCombine('sınav birleştirmesi kaldırma', $outOfScope, [
+            'parent_lesson_id' => $parentId,
+            'child_lesson_id' => $examLessonId,
+            'exam_type' => $dto->examType?->value,
+        ]);
+
         return [
             "msg"      => ($dto->examType?->label() ?? 'Sınav') . " birleştirmesi başarıyla kaldırıldı.",
             "status"   => "success",
