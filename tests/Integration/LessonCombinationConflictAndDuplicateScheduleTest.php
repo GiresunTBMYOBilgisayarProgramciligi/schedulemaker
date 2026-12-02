@@ -232,6 +232,61 @@ class LessonCombinationConflictAndDuplicateScheduleTest extends BaseTestCase
         $this->assertNotEmpty($childProgItems, "Child dersin programında ders yer almalıdır.");
     }
 
+    /**
+     * Ders birleştirmesindeki alt ders silinince üst dersin ve hocanın ders programı korunmalı;
+     * yalnızca alt dersin kendi kayıtları silinmeli (#140).
+     */
+    public function testDeletingCombinedChildLessonKeepsParentLessonSchedule(): void
+    {
+        $makeLesson = fn(string $code, int $progId) => $this->lessonService->saveNew(LessonDTO::fromArray([
+            'code' => $code . rand(100, 999), 'name' => "Ders $code", 'group_no' => 0, 'size' => 30, 'hours' => 2,
+            'type' => 1, 'semester_no' => 1, 'lecturer_id' => $this->lecturerId, 'department_id' => $this->deptId,
+            'program_id' => $progId, 'semester' => 'Güz', 'classroom_type' => 1, 'academic_year' => '2025-2026',
+            'building_id' => $this->buildingId,
+        ]));
+        $parentId = $makeLesson('PAR', $this->progId1);
+        $childId = $makeLesson('CHL', $this->progId2);
+
+        $itemData = serialize([['lesson_id' => $parentId, 'lecturer_id' => $this->lecturerId, 'classroom_id' => null]]);
+        $scheduleIds = [];
+        foreach ([['lesson', $parentId, 0], ['user', $this->lecturerId, 0], ['program', $this->progId1, 1]] as [$ownerType, $ownerId, $semesterNo]) {
+            $scheduleIds[$ownerType] = $this->insert('schedules', [
+                'type' => 'lesson', 'owner_type' => $ownerType, 'owner_id' => $ownerId,
+                'semester' => 'Güz', 'academic_year' => '2025-2026', 'semester_no' => $semesterNo,
+            ]);
+            $this->insert('schedule_items', [
+                'schedule_id' => $scheduleIds[$ownerType], 'day_index' => 1, 'week_index' => 0,
+                'start_time' => '08:00:00', 'end_time' => '09:50:00', 'status' => 'single', 'data' => $itemData,
+            ]);
+        }
+
+        $this->lessonService->combineLesson(new CombineLessonDTO(
+            parentId: $parentId, childId: $childId, itemsToRemove: [], semester: 'Güz', academicYear: '2025-2026'
+        ));
+        $countItems = function (int $scheduleId): int {
+            $stmt = $this->getDb()->prepare("SELECT COUNT(*) FROM schedule_items WHERE schedule_id = ?");
+            $stmt->execute([$scheduleId]);
+            return (int) $stmt->fetchColumn();
+        };
+        $childItems = function () use ($childId): int {
+            $stmt = $this->getDb()->prepare("SELECT COUNT(*) FROM schedule_items si JOIN schedules s ON s.id = si.schedule_id
+                WHERE s.owner_type = 'lesson' AND s.owner_id = ? AND s.type = 'lesson'");
+            $stmt->execute([$childId]);
+            return (int) $stmt->fetchColumn();
+        };
+        $this->assertGreaterThan(0, $childItems(), 'Birleştirmede alt derse program kopyalanmalı');
+
+        $this->lessonService->deleteLesson((new Lesson())->find($childId));
+
+        $this->assertSame(1, $countItems($scheduleIds['lesson']), 'Üst dersin ders programı korunmalı');
+        $this->assertSame(1, $countItems($scheduleIds['user']), 'Hocanın programındaki üst ders kaydı korunmalı');
+        $this->assertSame(1, $countItems($scheduleIds['program']), 'Üst dersin program takvimi korunmalı');
+        $stmt = $this->getDb()->prepare("SELECT COUNT(*) FROM schedule_items si JOIN schedules s ON s.id = si.schedule_id
+            WHERE s.owner_type = 'program' AND s.owner_id = ? AND s.type = 'lesson'");
+        $stmt->execute([$this->progId2]);
+        $this->assertSame(0, (int) $stmt->fetchColumn(), 'Alt dersin program takvimindeki kaydı silinmeli');
+    }
+
     public function testCombineLessonThrowsConflictExceptionWhenChildProgramHasOverlappingLesson(): void
     {
         // Parent ders: Program 1'de 2 saatlik ders
