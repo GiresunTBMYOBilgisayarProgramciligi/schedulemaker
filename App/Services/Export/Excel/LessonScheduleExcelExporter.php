@@ -77,6 +77,9 @@ class LessonScheduleExcelExporter extends BaseGridExcelExporter
             );
 
             foreach ($scheduleRows as $weekIndex => $slots) {
+                // Her program / hafta yazdırmada ayrı sayfaya sığdırılır
+                $this->markPrintBlockStart($row);
+
                 if ($weekIndex > 0) {
                     $row = $this->writeWeekHeader($weekIndex, $row, $lastCol);
                 }

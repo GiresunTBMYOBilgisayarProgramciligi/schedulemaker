@@ -11,6 +11,10 @@
 - **Sınıf Düzeyi Çakışması Uyarısı**: Sınav ekleme, taşıma ve düzenlemede aynı programın farklı sınıf düzeylerindeki (1-2, 1-3 ...) sınavları aynı saate denk geliyorsa uyarı gösterilir; kullanıcı onaylarsa işlem devam eder. Sınav birleştirmesiyle bağlı dersler aynı sınav sayılır.
 - **Gözetmen Görev Sayısı** (#60): Sınav gözetmeni seçim listesinde her hocanın düzenlenen sınav türündeki gözetmenlik görevi sayısı gösterilir ("· 3 görev"); aynı gün dersi/sınavı olma sıralaması korunarak, eşit durumda daha az görevli hoca üstte listelenir. Sayım Sınav Analizleri ile aynı kaynaktan gelir (`UserRepository::getExamDutyStats` artık isteğe bağlı `userIds` filtresi alır).
 
+- **Excel Yazdırma Ayarları**: Excel çıktıları yazıcı ayarları hazır olarak indirilir (A4, dar kenar boşluğu, yatayda ortalı, içeriğe göre yatay/dikey yön — `BaseExcelExporter::applyPrintSetup`).
+  - Ders/sınav ızgara çıktısında tek program tek sayfaya sığdırılır; birden çok program veya hafta içeren dosyalarda her biri ayrı sayfaya sığacak şekilde ölçek hesaplanıp aralarına sayfa sonu eklenir (Excel "Sığdır" seçeneğinde elle konan sayfa sonlarını yok saydığı için).
+  - Liste çıktıları ve ders görevlendirme listesi sayfa genişliğine sığdırılır, yükseklik gerektiği kadar sayfaya bölünür; görevlendirme listesinde başlık satırı her sayfada tekrarlanır.
+
 ### Changed
 - **Ders/sınav birleştirme yetkileri genişletildi** (#134): Bölüm başkanı (ve aynı şekilde alt yönetici ile `MANAGE_LESSONS`/`MANAGE_SCHEDULE` yetkilileri) kendi bölümünün hocalarının başka bölümlerde verdiği derslerle birleştirme yapabilir.
   - Bir ders, kendisi kullanıcının kapsamındaysa ya da hocası kullanıcının hocalarındansa (kadrosu veya o dönem ders verdiği yerler) kapsamdadır (`LessonPolicy::combine`).

@@ -72,6 +72,9 @@ class ExamScheduleExcelExporter extends BaseGridExcelExporter
             $weekCount = count($scheduleRows);
 
             foreach ($scheduleRows as $weekIndex => $slots) {
+                // Her program / hafta yazdırmada ayrı sayfaya sığdırılır
+                $this->markPrintBlockStart($row);
+
                 // Hafta numarası başlığı (birden fazla hafta varsa)
                 if ($weekIndex > 0) {
                     $row = $this->writeWeekHeader($weekIndex, $row, $lastCol);

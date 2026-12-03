@@ -15,6 +15,7 @@ use App\Services\Export\Excel\LessonScheduleExcelExporter;
 use App\Services\Export\Excel\LessonScheduleListExcelExporter;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
+use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use Tests\BaseTestCase;
 use function App\Helpers\getSettingValue;
@@ -498,5 +499,81 @@ class ExcelGridExportTest extends BaseTestCase
         $this->expectException(NotFoundException::class);
 
         (new LessonScheduleExcelExporter())->export($this->programFilters(), ScheduleExportOptionsDTO::fromArray([]));
+    }
+
+    public function testSingleScheduleGridFitsOnOnePage(): void
+    {
+        $scheduleId = $this->insertProgramLessonSchedule();
+        $this->insertItem($scheduleId, 0, '09:00:00', '10:50:00', 'single', $this->insertLesson('PRN101', 'Baskı Dersi'));
+
+        $pageSetup = $this->loadSheet(
+            (new LessonScheduleExcelExporter())->getRawContent($this->programFilters(), ScheduleExportOptionsDTO::fromArray([]))
+        )->getPageSetup();
+
+        $this->assertTrue($pageSetup->getFitToPage());
+        $this->assertSame(1, $pageSetup->getFitToWidth());
+        $this->assertSame(1, $pageSetup->getFitToHeight());
+        $this->assertSame(PageSetup::PAPERSIZE_A4, $pageSetup->getPaperSize());
+        $this->assertSame(PageSetup::ORIENTATION_LANDSCAPE, $pageSetup->getOrientation());
+    }
+
+    /**
+     * Birden çok program tek dosyadayken her program ayrı sayfaya sığdırılır:
+     * Excel "Sığdır" seçeneğinde sayfa sonlarını yok saydığından sabit ölçek + sayfa sonu kullanılır.
+     */
+    public function testMultiScheduleGridPutsEachScheduleOnItsOwnPage(): void
+    {
+        $first = $this->insertProgramLessonSchedule();
+        $this->insertItem($first, 0, '09:00:00', '10:50:00', 'single', $this->insertLesson('PRN201', 'Birinci Yarıyıl Dersi'));
+        $second = $this->insert('schedules', [
+            'owner_type'    => OwnerType::PROGRAM->value,
+            'owner_id'      => $this->programId,
+            'semester_no'   => 3,
+            'type'          => 'lesson',
+            'semester'      => self::SEMESTER,
+            'academic_year' => self::YEAR,
+            'is_published'  => 1,
+        ]);
+        $this->insertItem($second, 1, '09:00:00', '10:50:00', 'single', $this->insertLesson('PRN202', 'Üçüncü Yarıyıl Dersi'));
+
+        $filters = ScheduleExportFilterDTO::fromArray([
+            'owner_type'    => OwnerType::PROGRAM->value,
+            'owner_id'      => $this->programId,
+            'type'          => 'lesson',
+            'semester'      => self::SEMESTER,
+            'academic_year' => self::YEAR,
+        ]);
+        $sheet = $this->loadSheet(
+            (new LessonScheduleExcelExporter())->getRawContent($filters, ScheduleExportOptionsDTO::fromArray([]))
+        );
+        $pageSetup = $sheet->getPageSetup();
+
+        $this->assertFalse($pageSetup->getFitToPage());
+        $this->assertGreaterThanOrEqual(10, $pageSetup->getScale());
+        $this->assertLessThanOrEqual(100, $pageSetup->getScale());
+
+        $breaks = $sheet->getRowBreaks();
+        $this->assertCount(1, $breaks);
+        // Sayfa sonundan sonraki ilk satırlarda ikinci programın başlığı olmalı
+        $breakRow = (int) preg_replace('/\D/', '', (string) array_key_first($breaks));
+        $afterBreak = '';
+        for ($r = $breakRow + 1; $r <= $breakRow + 3; $r++) {
+            $afterBreak .= (string) $sheet->getCell("A{$r}")->getValue();
+        }
+        $this->assertStringContainsString('Test Programı 2 ', $afterBreak);
+    }
+
+    public function testListExportFitsOnlyToPageWidth(): void
+    {
+        $scheduleId = $this->insertProgramLessonSchedule();
+        $this->insertItem($scheduleId, 0, '09:00:00', '10:50:00', 'single', $this->insertLesson('PRN301', 'Liste Baskı'));
+
+        $pageSetup = $this->loadSheet(
+            (new LessonScheduleListExcelExporter())->getRawContent($this->programFilters(), ScheduleExportOptionsDTO::fromArray([]))
+        )->getPageSetup();
+
+        $this->assertTrue($pageSetup->getFitToPage());
+        $this->assertSame(1, $pageSetup->getFitToWidth());
+        $this->assertSame(0, $pageSetup->getFitToHeight());
     }
 }
