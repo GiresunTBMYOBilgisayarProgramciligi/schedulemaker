@@ -32,6 +32,7 @@ use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
+use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use function App\Helpers\getSettingValue;
 
@@ -55,6 +56,28 @@ abstract class BaseExcelExporter implements ScheduleExporterInterface
 
     /** @var string[] Gün isimleri (0=Pazartesi … 6=Pazar) */
     protected const DAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+
+    /**
+     * Yazdırmada her biri tek sayfaya sığdırılacak blokların (program / hafta) ilk satırları.
+     * Boşsa sayfa yalnızca genişliğe sığdırılır (uzun listeler).
+     *
+     * @var int[]
+     */
+    protected array $printBlockStartRows = [];
+
+    /** A4 kâğıt boyutları (pt) */
+    private const A4_SHORT_PT = 595.0;
+    private const A4_LONG_PT  = 842.0;
+
+    /** Yazdırma kenar boşlukları (inç) */
+    private const PRINT_MARGIN_SIDE     = 0.25;
+    private const PRINT_MARGIN_VERTICAL = 0.4;
+
+    /** Yüksekliği atanmamış satırlar için varsayılan yükseklik tahmini (pt) */
+    private const DEFAULT_ROW_HEIGHT_PT = 15.0;
+
+    /** Sütun genişliği ve satır yüksekliği tahminlerindeki sapmaya karşı ölçek payı */
+    private const PRINT_SCALE_SAFETY = 0.95;
 
     /** @var array<string, string> "dersId|dönem|yıl" => ders hocası adı (sorgu önbelleği) */
     private array $lessonLecturerNames = [];
@@ -338,6 +361,170 @@ abstract class BaseExcelExporter implements ScheduleExporterInterface
     }
 
     /**
+     * Yazdırılacak bir bloğun (program / hafta) başladığı satırı işaretler.
+     * İlk blok her zaman dosya başlığıyla (1. satır) birlikte başlar.
+     */
+    protected function markPrintBlockStart(int $row): void
+    {
+        $this->printBlockStartRows[] = $row;
+    }
+
+    /**
+     * Yazıcı ayarlarını önceden yapar: A4, dar kenar boşluğu, yatayda ortalı,
+     * içeriğin oranına göre yatay/dikey yön.
+     *
+     * - Tek blok: "1 sayfa geniş × 1 sayfa uzun" sığdırma (ölçeği Excel hesaplar)
+     * - Birden çok blok: her blok ayrı sayfaya. Excel "Sığdır" seçeneğinde elle konan sayfa
+     *   sonlarını yok saydığından, en büyük bloğu sayfaya sığdıran ölçek hesaplanır ve
+     *   bloklar arasına sayfa sonu eklenir.
+     * - Blok işaretlenmemişse (uzun listeler): yalnızca genişlik tek sayfaya sığdırılır.
+     */
+    protected function applyPrintSetup(): void
+    {
+        $this->sheet->calculateColumnWidths();
+        $lastCol = $this->sheet->getHighestColumn();
+        $lastRow = $this->sheet->getHighestRow();
+
+        $pageSetup = $this->sheet->getPageSetup();
+        $pageSetup->setPaperSize(PageSetup::PAPERSIZE_A4);
+        $pageSetup->setHorizontalCentered(true);
+        $pageSetup->setPrintArea("A1:{$lastCol}{$lastRow}");
+        $this->sheet->getPageMargins()
+            ->setLeft(self::PRINT_MARGIN_SIDE)
+            ->setRight(self::PRINT_MARGIN_SIDE)
+            ->setTop(self::PRINT_MARGIN_VERTICAL)
+            ->setBottom(self::PRINT_MARGIN_VERTICAL)
+            ->setHeader(0)
+            ->setFooter(0);
+
+        $contentWidth = $this->contentWidthPt($lastCol);
+
+        if (empty($this->printBlockStartRows)) {
+            $portraitWidth = self::A4_SHORT_PT - 2 * self::PRINT_MARGIN_SIDE * 72;
+            $pageSetup->setOrientation($contentWidth > $portraitWidth
+                ? PageSetup::ORIENTATION_LANDSCAPE
+                : PageSetup::ORIENTATION_PORTRAIT);
+            $pageSetup->setFitToWidth(1);
+            $pageSetup->setFitToHeight(0);
+            return;
+        }
+
+        $blocks       = $this->printBlocks($lastRow);
+        $blockHeights = array_map(fn(array $b) => $this->rowsHeightPt($b[0], $b[1]), $blocks);
+        $maxHeight    = max($blockHeights);
+
+        $landscapeScale = $this->pageScale($contentWidth, $maxHeight, true);
+        $portraitScale  = $this->pageScale($contentWidth, $maxHeight, false);
+        $landscape      = $landscapeScale >= $portraitScale;
+        $pageSetup->setOrientation($landscape ? PageSetup::ORIENTATION_LANDSCAPE : PageSetup::ORIENTATION_PORTRAIT);
+
+        if (count($blocks) === 1) {
+            $pageSetup->setFitToWidth(1);
+            $pageSetup->setFitToHeight(1);
+            return;
+        }
+
+        $scale = (int) floor(max($landscapeScale, $portraitScale) * self::PRINT_SCALE_SAFETY * 100);
+        $pageSetup->setScale(max(10, min(100, $scale)));
+        foreach (array_slice($blocks, 1) as [$start]) {
+            $this->sheet->setBreak('A' . ($start - 1), Worksheet::BREAK_ROW);
+        }
+    }
+
+    /**
+     * İşaretlenen blok başlangıçlarından [ilk satır, son satır] aralıklarını üretir.
+     *
+     * @return array<int, array{0: int, 1: int}>
+     */
+    private function printBlocks(int $lastRow): array
+    {
+        $starts = array_values(array_unique(array_filter(
+            $this->printBlockStartRows,
+            fn(int $r) => $r > 1 && $r <= $lastRow
+        )));
+        sort($starts);
+        // İlk blok dosya başlığını da kapsar
+        if (!empty($starts)) {
+            $starts[0] = 1;
+        } else {
+            $starts = [1];
+        }
+
+        $blocks = [];
+        foreach ($starts as $i => $start) {
+            $end      = isset($starts[$i + 1]) ? $starts[$i + 1] - 1 : $lastRow;
+            $blocks[] = [$start, max($start, $end)];
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * Sayfanın yazdırılabilir alanına sığması için gereken ölçek (1 = %100).
+     */
+    private function pageScale(float $widthPt, float $heightPt, bool $landscape): float
+    {
+        $pageWidth  = $landscape ? self::A4_LONG_PT : self::A4_SHORT_PT;
+        $pageHeight = $landscape ? self::A4_SHORT_PT : self::A4_LONG_PT;
+        $availWidth  = $pageWidth - 2 * self::PRINT_MARGIN_SIDE * 72;
+        $availHeight = $pageHeight - 2 * self::PRINT_MARGIN_VERTICAL * 72;
+
+        return min(1.0, $availWidth / max(1.0, $widthPt), $availHeight / max(1.0, $heightPt));
+    }
+
+    /**
+     * A sütunundan verilen sütuna kadar toplam genişlik (pt).
+     */
+    private function contentWidthPt(string $lastCol): float
+    {
+        $font  = $this->spreadsheet->getDefaultStyle()->getFont();
+        $total = 0.0;
+        $last  = Coordinate::columnIndexFromString($lastCol);
+        for ($i = 1; $i <= $last; $i++) {
+            $width  = $this->sheet->getColumnDimension(Coordinate::stringFromColumnIndex($i))->getWidth();
+            $total += SharedDrawing::cellDimensionToPixels($width > 0 ? $width : 10, $font) * 0.75;
+        }
+
+        return $total;
+    }
+
+    /**
+     * Verilen satır aralığının toplam yüksekliği (pt); yüksekliği atanmamış satırlar varsayılanla sayılır.
+     */
+    private function rowsHeightPt(int $firstRow, int $lastRow): float
+    {
+        $total = 0.0;
+        for ($r = $firstRow; $r <= $lastRow; $r++) {
+            $height = $this->sheet->getRowDimension($r)->getRowHeight();
+            $total += $height > 0 ? $height : self::DEFAULT_ROW_HEIGHT_PT;
+        }
+
+        return $total;
+    }
+
+    /**
+     * Bu sınıftan türemeyen Excel çıktıları için: A4, genişlik tek sayfaya sığdırılır,
+     * verilen başlık satırı her sayfada tekrarlanır.
+     */
+    public static function applyFitToWidthPrintSetup(Worksheet $sheet, bool $landscape = true, ?int $repeatHeaderRow = null): void
+    {
+        $pageSetup = $sheet->getPageSetup();
+        $pageSetup->setPaperSize(PageSetup::PAPERSIZE_A4);
+        $pageSetup->setOrientation($landscape ? PageSetup::ORIENTATION_LANDSCAPE : PageSetup::ORIENTATION_PORTRAIT);
+        $pageSetup->setHorizontalCentered(true);
+        $pageSetup->setFitToWidth(1);
+        $pageSetup->setFitToHeight(0);
+        if ($repeatHeaderRow !== null) {
+            $pageSetup->setRowsToRepeatAtTopByStartAndEnd($repeatHeaderRow, $repeatHeaderRow);
+        }
+        $sheet->getPageMargins()
+            ->setLeft(self::PRINT_MARGIN_SIDE)
+            ->setRight(self::PRINT_MARGIN_SIDE)
+            ->setTop(self::PRINT_MARGIN_VERTICAL)
+            ->setBottom(self::PRINT_MARGIN_VERTICAL);
+    }
+
+    /**
      * Program tipine göre dönem başlığı metnini döndürür.
      */
     protected function getPeriodLabel(string $type): string
@@ -403,6 +590,7 @@ abstract class BaseExcelExporter implements ScheduleExporterInterface
             throw new NotFoundException("Dışa aktarılacak program bulunamadı. Program boş olabilir ya da görüntüleme yetkiniz olmayabilir.");
         }
         $this->alignRightHeaderLogo();
+        $this->applyPrintSetup();
         $this->download($this->getFileName($filterDTO));
     }
 
@@ -416,6 +604,7 @@ abstract class BaseExcelExporter implements ScheduleExporterInterface
 
         $this->buildSpreadsheet($filterDTO, $optionsDTO);
         $this->alignRightHeaderLogo();
+        $this->applyPrintSetup();
         $writer = IOFactory::createWriter($this->spreadsheet, 'Xlsx');
         ob_start();
         $writer->save('php://output');

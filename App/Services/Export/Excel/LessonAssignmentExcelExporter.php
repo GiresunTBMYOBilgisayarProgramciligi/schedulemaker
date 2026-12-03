@@ -201,6 +201,9 @@ class LessonAssignmentExcelExporter
             $sheet->getColumnDimension($colLetter)->setAutoSize(true);
         }
 
+        // Yazdırmada sütunlar tek sayfa genişliğine sığar, başlık satırı her sayfada tekrarlanır
+        BaseExcelExporter::applyFitToWidthPrintSetup($sheet, true, 1);
+
         return $spreadsheet;
     }
 
