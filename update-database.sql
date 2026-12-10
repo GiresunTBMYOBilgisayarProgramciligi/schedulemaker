@@ -1,12 +1,14 @@
 # mysql -u kullanici_adi vt_adi < update-database.sql
-#v0.3.4 -> v0.3.5
+# Bu dosya yalnızca son yayınlanan sürümden (v0.3.5) sonraki veritabanı değişikliklerini içerir.
+# Sürüm yayınlandığında başlık "#v0.3.5 -> vX.Y.Z" olarak güncellenir; bir sonraki sürümde dosya bu sürümün
+# değişiklikleriyle yeniden başlar (eski bölümler git geçmişindedir: git show v0.3.5:update-database.sql).
+#v0.3.5 -> Unreleased
 
 -- ============================================================================
--- Veritabanı loglama iptali: logs tablosunun kaldırılması (v0.3.5)
+-- Şifre sıfırlama token'ları artık hash'li saklanır: eski (düz metin) token'lar eşleşmeyeceğinden temizlenir.
 -- ============================================================================
-DROP TABLE IF EXISTS `logs`;
+DELETE FROM password_resets;
 
-#Unreleased
 -- ============================================================================
 -- Sınav birleştirmesi sınav türüne göre: lesson_combinations.type
 -- 'exam' yerine ExamType değeri (midterm-exam, final-exam, makeup-exam) tutar.
@@ -59,12 +61,19 @@ SELECT x.parent_lesson_id, x.new_child, x.type, x.semester, x.academic_year
  WHERE x.new_child <> x.child_lesson_id
  ORDER BY x.id;
 
-DELETE FROM lesson_combinations
- WHERE type <> 'lesson'
-   AND COALESCE((SELECT f.id FROM lessons l JOIN lessons f
-                     ON f.code = l.code AND f.program_id <=> l.program_id AND f.semester_no <=> l.semester_no
-                    AND f.group_no > 0
-                  WHERE l.id = child_lesson_id AND l.group_no > 0 ORDER BY f.group_no, f.id LIMIT 1), child_lesson_id) <> child_lesson_id;
+--    Silme kendini korur: bağ yalnızca ilk grubun aynı tür ve dönemde bir bağı varsa silinir. Böylece bu ifade
+--    yukarıdaki INSERT'ten önce/tek başına çalıştırılsa da ilk gruba taşınmamış bir bağ kaybolmaz.
+DELETE c FROM lesson_combinations c
+  JOIN (SELECT l.id,
+               (SELECT f.id FROM lessons f
+                 WHERE f.code = l.code AND f.program_id <=> l.program_id AND f.semester_no <=> l.semester_no
+                   AND f.group_no > 0
+                 ORDER BY f.group_no, f.id LIMIT 1) AS first_id
+          FROM lessons l
+         WHERE l.group_no > 0) g ON g.id = c.child_lesson_id AND g.first_id <> g.id
+  JOIN lesson_combinations k ON k.child_lesson_id = g.first_id AND k.type = c.type
+                            AND k.semester = c.semester AND k.academic_year = c.academic_year
+ WHERE c.type <> 'lesson';
 
 -- 3) Aynı dersin iki grubu arasındaki sınav bağı kaldırılır (sınavları zaten ortaktır)
 DELETE FROM lesson_combinations WHERE type <> 'lesson' AND parent_lesson_id = child_lesson_id;

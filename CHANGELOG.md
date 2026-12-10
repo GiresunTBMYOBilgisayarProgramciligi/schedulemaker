@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-> **Veritabanı güncellemesi gerekli:** `update-database.sql` içindeki "Sınav birleştirmesi sınav türüne göre" ve "Hoca bağlantıları (user_affiliations) döneme göre" bölümleri çalıştırılmalıdır. Hoca bağlantıları ders atamalarından dönem bazında yeniden oluşturulur. Mevcut `exam` bağlantıları ara sınava (`midterm-exam`) aktarılır; ders birleştirmesi olan dersler için final ve bütünleme bağlantıları da kurulur, yalnızca sınav birleştirmesi olanlar ara sınavda kalır.
+> **Veritabanı güncellemesi gerekli (v0.3.5'ten geçişte):** `update-database.sql` dosyasının tamamı çalıştırılmalıdır; dosya yalnızca v0.3.5 sonrası değişiklikleri içerir. Hoca bağlantıları (`user_affiliations`) ders atamalarından dönem bazında yeniden oluşturulur. Mevcut `exam` bağlantıları ara sınava (`midterm-exam`) aktarılır; ders birleştirmesi olan dersler için final ve bütünleme bağlantıları da kurulur, yalnızca sınav birleştirmesi olanlar ara sınavda kalır. Şifre sıfırlama token'ları hash'li saklandığından bekleyen eski sıfırlama bağlantıları temizlenir.
+>
+> **Yapılandırma:** `App/.env` dosyasına isteğe bağlı `APP_KEY` ve `TRUSTED_PROXIES` ayarları eklendi (`App/.env.example`). `App/storage` klasörü web sunucusu kullanıcısı tarafından yazılabilir olmalıdır.
 
 ### Added
 - **Sınav Analizleri Sayfası** (`/admin/examanalysis`, Takvim İşlemleri menüsü, yönetici grubu):
@@ -14,6 +16,8 @@
 - **Excel Yazdırma Ayarları**: Excel çıktıları yazıcı ayarları hazır olarak indirilir (A4, dar kenar boşluğu, yatayda ortalı, içeriğe göre yatay/dikey yön — `BaseExcelExporter::applyPrintSetup`).
   - Ders/sınav ızgara çıktısında tek program tek sayfaya sığdırılır; birden çok program veya hafta içeren dosyalarda her biri ayrı sayfaya sığacak şekilde ölçek hesaplanıp aralarına sayfa sonu eklenir (Excel "Sığdır" seçeneğinde elle konan sayfa sonlarını yok saydığı için).
   - Liste çıktıları ve ders görevlendirme listesi sayfa genişliğine sığdırılır, yükseklik gerektiği kadar sayfaya bölünür; görevlendirme listesinde başlık satırı her sayfada tekrarlanır.
+- **URL'den Sınav Türü**: Ana sayfada `type`/`schedule_type` parametresi kısa ve Türkçe adları da tanır (`?type=vize`, `final`, `butunleme`, `but` …; büyük/küçük harf ve Türkçe karakter farkı gözetilmez — `ExamType::fromAlias`). Tanınmayan tür ders programına düşer.
+- **Panoda Sınav Programları**: Bölüm başkanı ve akademisyen panosunda ders ve sınav programları sekmeli gösterilir (`schedule_tabs_card` partial'ı).
 
 ### Changed
 - **Ders/sınav birleştirme yetkileri genişletildi** (#134): Bölüm başkanı (ve aynı şekilde alt yönetici ile `MANAGE_LESSONS`/`MANAGE_SCHEDULE` yetkilileri) kendi bölümünün hocalarının başka bölümlerde verdiği derslerle birleştirme yapabilir.
@@ -26,19 +30,42 @@
 - **Sınav birleştirmesi sınav türüne özel**: `lesson_combinations.type` artık `'exam'` yerine sınav türünü (`midterm-exam`, `final-exam`, `makeup-exam`) tutar. Ara sınavda birleştirilen dersler finalde ayrı kalabilir; bir türdeki bağlantıyı kaldırmak diğer türlerin sınav programını bozmaz.
   - Kullanılmayan `/ajax/getExamCombinableLessons` uç noktası (`LessonController::getExamCombinableLessons`, `LessonService::getExamCombinableLessonsForSelect`) kaldırıldı; sınav birleştirme aday listesi ders sayfasında `LessonRepository::getExamCombineLessonList` ile gelir.
   - Ders sayfasındaki "Sınav Birleştir" modalına sınav türü seçimi eklendi; bağlı dersler her sınav türü için ayrı rozetle gösterilir ve rozet yalnızca o türün bağlantısını kaldırır.
+  - Bağlantı rozetleri türe göre renklidir (Ders mavi, Ara Sınav yeşil, Final sarı, Bütünleme kırmızı — `ExamType::badgeClass`); "Bağlı Olduğu Ders" ve "Bağlı Dersler" listelerinde en çok bağlantısı olan ders üstte gösterilir.
+  - "Sınav Birleştir" modalının ders listesinde, seçilen sınav türünde zaten bir derse bağlı olan dersler o türün renginde "Bağlı" rozetiyle işaretlenir; kime bağlı olduğu ipucunda gösterilir. Gruplu derslerin tüm grupları ilk grubun bağını gösterir (`LessonRepository::getExamParentNames`).
   - Sınav birleştirme ve kaldırma yalnızca seçilen türün ve dönemin sınav kayıtlarını temizler/kopyalar (önceden tüm türlerin ve tüm dönemlerin kayıtları siliniyordu).
   - `examParentLesson`/`examChildLessons` ilişkileri `exam_type` seçeneği gerektirir; `Lesson::getExamRootLessonId`, `getExamLinkedLessonIds`, `getExamScope`, `getExamAllLinkedLessonIds`, `getExamTotalSize` ilk parametre olarak sınav türünü alır.
   - Ders birleştirme üç sınav türü için de sınav bağlantısı kurar; alt ders bir türde farklı bir derse sınav bağlantısıyla bağlıysa açıklayıcı hata verir, aynı köke bağlıysa o tür atlanır.
   - Ders birleştirmede sınav bağları gruplu derslerde ilk gruplar arasında kurulur (ders bağı seçilen gruplar arasında kalır); aynı dersin iki grubu birleştirilince sınav bağı kurulmaz. İlişkiler işlem yapılan dönem için yüklenir.
   - Ders sayfasında gruplu dersin diğer gruplarında da ilk grubun sınav bağları gösterilir ve kaldırılabilir. Bağlı olmayan bir ders için sınav bağı kaldırma isteği reddedilir.
+  - Sınav birleştirmede alt ders o türde zaten bir derse bağlıysa hata mesajı mevcut kök dersi programıyla birlikte gösterir ve çözümü söyler (alt ders yerine kök dersi bağlamak ya da önce bağı kaldırmak); aynı sınava zaten bağlıysa "zaten birleştirilmiş" denir.
   - **Üst dersin üst dersi olamaz:** Bağlanmak istenen ders (ders veya sınav birleştirmesinde, sınav türü bazında) başka bir derse bağlıysa yeni ders kök derse bağlanır; bağlanan dersin alt dersleri de türüne göre köke taşınır ve kök dersin programı hepsine kopyalanır. Kullanıcıya başarı mesajında uyarı olarak bildirilir (`LessonCombinationRepository::reparentChildrenOf`; `reparentChild`, `reparentExamChild`, `createLessonAndExamLink` kaldırıldı).
   - Sınav çakışma kontrolünde (`ConflictService`) ve sınav kilitlemede (`toggleLockScheduleItems`) bağlı dersler o sınav türündeki sınav birleştirmesinden alınır; ders birleştirmesi sınav programında dikkate alınmaz.
 - Sınav birleştirmesiyle bağlı ders bulma ve tamamlanma hesapları (`Lesson::getExamRootLessonId`, `getExamLinkedLessonIds`, `getExamAllLinkedLessonIds`, `getExamTotalSize`, `IsScheduleComplete`) dönem ve akademik yılı parametre olarak alır; ders programı/uygun ders listesi ve sınav kartları artık işlem yapılan takvimin dönemine göre hesaplanır. Sınav analizleri filtreleri `ExamAnalysisFilterValidator` ile doğrulanır ve varsayılanları atanır.
 - Sınav kuralı uyarıları (günlük sınır, sınıf düzeyi çakışması, derslik kapasitesi) tarayıcının `confirm()` penceresi yerine `Modal` ile gösterilir; uyarılar kural bazında gruplanır ve her kuralın başlığı ile açıklaması yer alır (`ExamWarningService::checkGrouped`, `ExamScheduleCard.confirmWarningsModal`).
 - Yönetici panosundaki "Sınav Gözetmenlik Görevleri" kartı Sınav Analizleri sayfasına taşındı.
 - Esnek sınav kuralları `ExamScheduleService` dışına, `App\Services\Schedule\ExamRules` altında ayrı kural sınıflarına taşındı (`ExamWarningRule`, `DailyExamLimitRule`, `AdjacentClassOverlapRule`, `ExamWarningService`).
+- **Program Yayını ve Bildirimleri**: Yayınlama sayfasının Program sekmesi yalnızca program ve derslik programlarını yayınlar; hoca programları Hoca sekmesinden yayınlanır. Program yayınlandığında kapsamdaki kadrolu akademik personele ek içermeyen bilgilendirme e-postası gider (toplu yayında yalnızca gerçekten yayınlanan program varsa).
+- **Yayın E-postası Tablosu**: Hocaya giden "programınız yayınlandı" e-postasında ardışık saatlerdeki aynı ders tek hücrede birleştirilir; ekran, Excel ve e-posta aynı birleştirme kodunu kullanır (`ScheduleViewHelper::calculateRowSpan`). Tercih/uygun değil kayıtları e-postada gösterilmez.
+- **Misafir Görünümü Kuralları** `GuestScheduleVisibility` altında toplandı: sınavlarda gözetmen isimleri gizlenir, kartlarda dersin hocası ve salonlar gösterilir, sınav çıktılarında gözetmen ve program adı yazılmaz; hoca sınav programında dersin sınavı, dersin program programı yayınlandıysa görünür. Misafir sınav çıktısında yalnızca Ders Kodu ve Hoca Adı seçilebilir.
+- **Sınav Kartı Görünümü**: Salon rozeti gözetmen adından önce gelir, unvan soluk, isim belirgin gösterilir; kart içi kaydırma çubukları kaldırıldı. Sınavlarda gruplar birleştirildiği için grup rozeti yalnızca ders programında gösterilir.
+- Derslik sınav listesinin tek tablo modunda sütun sırası Tarih, Başlangıç, Bitiş, Derslik oldu.
+- Sınav kapsamı (`Lesson::getExamScope`, `getExamGroupLessons`) tek metotta toplandı; kaydetme, silme/taşıma, kural kontrolleri ve analiz aynı kuralı kullanır. Gruplu derse sınav bağlanırken bağ otomatik olarak 1. gruba kurulur.
+
+### Security
+- Girişte oturum kimliği yenilenir (session fixation koruması).
+- Kaynak koda gömülü ortak `APP_KEY` yerine kuruluma özel, otomatik üretilen anahtar kullanılır (`AppSecret`).
+- IP + e-posta bazlı kaba kuvvet koruması eklendi (`LoginThrottle`); başarısız giriş denemeleri `auth` kanalına loglanır.
+- İstemci IP'si ve HTTPS tespiti `ClientRequest` ile tek yerde; `X-Forwarded-*` başlıklarına yalnızca `TRUSTED_PROXIES` ile belirtilen proxy'lerden gelindiğinde güvenilir.
+- Oturum çerezine `secure` bayrağı eklendi; şifre sıfırlama token'ı veritabanında hash'li saklanır.
 
 ### Fixed
+- "Beni hatırla" seçeneği işaretlense de çalışmıyordu (checkbox `value` boştu).
+- URL'deki akademik yıl ve dönem yalnızca sistem biçiminde eşleşiyordu; "2026-2027", "2026/2027", "guz" gibi değerlerde uyarısız olarak ilk seçenekteki (en eski) yılın programı yükleniyordu. Değerler normalize edilir, tanınmayanlarda aktif döneme düşülür.
+- Takvim (ICS) çıktısında `VTIMEZONE` bloğu eksik olduğu için bazı takvim istemcilerinde etkinlikler bir saat kayıyordu. ICS sınav çıktısında dersin hocası hiç yazılmıyordu.
+- Yayın e-postasındaki sınav tablosunda öğle arası satırı çizildiği için 12:00'deki sınavlar görünmüyordu; öğle arası yalnızca ders programında gösterilir.
+- Firefox'ta birden çok saate yayılan sınav kartları hücreden taşıyordu.
+- `only-table` görünümü `#schedule_container` olmayan sayfalarda (pano) çalışmıyordu.
+- Bağlı (birleşik) sınav taşınırken kayıtlar eski yerinde de kalıp kopyalanıyordu.
 - Geçişte (`update-database.sql`) gruplu derslerin 2., 3. gruplarına kurulmuş sınav bağları ilk gruba taşınır; aksi halde bu bağlar ders sayfasında görünmüyor ve kaldırılamıyordu. Aynı dersin grupları arasındaki bağlar silinir, oluşan zincirler kök derse düzleştirilir. Bölüm tekrar çalıştırılabilir.
 - Sınav birleştirmede bağlanan dersin program takviminde aynı saatte başka bir dersin sınavı varsa kayıt sessizce atlanıyordu; artık açıklayıcı hata verilir ve birleştirme geri alınır (`ScheduleSyncService::syncExamChildFromParent`).
 - Birleştirme yetkisinde hoca ve hocanın bağlantıları aktif dönem yerine işlemin dönemine göre belirlenir.
