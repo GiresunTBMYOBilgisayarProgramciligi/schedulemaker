@@ -1,6 +1,57 @@
+/**
+ * Aday ders listesinde, seçili sınav türünde zaten başka bir derse bağlı olan dersler o türün renginde
+ * "Bağlı" rozetiyle işaretlenir; kime bağlı olduğu ipucunda (title) gösterilir.
+ * Bağlantı bilgisi seçeneklerin data-exam-parents özniteliğinde gelir: {"midterm-exam": "Ders adı", ...}
+ */
+function setupExamLinkedMarkers() {
+    const typeSelect = document.getElementById('combine_exam_type');
+    const selects = ['exam_parent_lesson_select', 'exam_child_lesson_select2']
+        .map(id => document.getElementById(id))
+        .filter(el => el && el.tomselect);
+    if (!typeSelect || selects.length === 0) return;
+
+    const parentsOf = (data) => {
+        try {
+            return JSON.parse(data.examParents || '{}');
+        } catch {
+            return {};
+        }
+    };
+    const linkTitle = (data) => {
+        const parent = parentsOf(data)[typeSelect.value];
+        if (!parent) return null;
+        const typeLabel = typeSelect.selectedOptions[0]?.textContent.trim() || 'Bu sınav';
+        return `${typeLabel} programında ${parent} dersine bağlı`;
+    };
+
+    selects.forEach(el => {
+        const ts = el.tomselect;
+        ts.settings.render.option = (data, escape) => {
+            const label = escape(data[ts.settings.labelField] ?? '');
+            const title = linkTitle(data);
+            if (!title) return `<div>${label}</div>`;
+            const badgeClass = typeSelect.selectedOptions[0]?.dataset.badgeClass || 'text-bg-secondary';
+            return `<div title="${escape(title)}">${label} `
+                + `<span class="badge ${badgeClass} ms-1"><i class="bi bi-link-45deg"></i> Bağlı</span></div>`;
+        };
+        ts.clearCache();
+    });
+
+    // Sınav türü değişince işaretler o türe göre yeniden çizilir
+    typeSelect.addEventListener('change', () => {
+        selects.forEach(el => {
+            el.tomselect.clearCache();
+            if (el.tomselect.isOpen) el.tomselect.refreshOptions(false);
+        });
+    });
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     const combineExamForm = document.getElementById('CombineExamLesson');
     if (!combineExamForm) return;
+
+    // Tom-select formEvents.js'teki DOMContentLoaded'da kurulur; kurulumdan sonra çalışsın
+    setTimeout(setupExamLinkedMarkers, 0);
 
     combineExamForm.addEventListener('submit', async function (e) {
         e.preventDefault();

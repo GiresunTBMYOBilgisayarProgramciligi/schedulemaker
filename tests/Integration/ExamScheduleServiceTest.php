@@ -516,6 +516,43 @@ class ExamScheduleServiceTest extends BaseTestCase
     }
 
     /**
+     * Alt ders bu türde başka bir köke bağlıysa hata mesajı mevcut kökü ve çözümü (kökü bağlamak) söylemeli;
+     * aynı köke zaten bağlıysa "zaten birleştirilmiş" denmeli. Bağlar değişmemeli.
+     */
+    public function testCombineExamWithAlreadyLinkedChildExplainsCurrentRoot(): void
+    {
+        $otherRoot = $this->insertExtraLesson('Diğer Kök');
+        $child = $this->insertExtraLesson('Bağlı Ders');
+        $sibling = $this->insertExtraLesson('Kardeş Ders');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $otherRoot, 'child_lesson_id' => $child, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $sibling, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        $combine = fn(int $parent, int $c) => (new \App\Services\LessonService())->combineExamLesson(
+            new \App\DTOs\CombineExamLessonDTO($parent, $c, \App\Enums\ExamType::FINAL, 'Güz', '2025 - 2026')
+        );
+
+        try {
+            $combine($this->lessonId, $child);
+            $this->fail('Başka köke bağlı ders bağlanamamalı');
+        } catch (\Exception $e) {
+            $this->assertStringContainsString('Diğer Kök', $e->getMessage());
+            $this->assertStringContainsString('dersini bağlayın', $e->getMessage());
+        }
+        $this->assertSame($otherRoot, $this->examParentOf($child));
+
+        // Aynı köke bağlı başka bir derse (kök yönlendirmesiyle aynı sınav) bağlanmak istenirse: zaten birleştirilmiş
+        $secondSibling = $this->insertExtraLesson('İkinci Kardeş');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $secondSibling, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+        try {
+            $combine($secondSibling, $sibling);
+            $this->fail('Aynı köke bağlı ders yeniden bağlanamamalı');
+        } catch (\Exception $e) {
+            $this->assertStringContainsString('zaten', $e->getMessage());
+            $this->assertStringContainsString('birleştirilmiş', $e->getMessage());
+        }
+        $this->assertSame($this->lessonId, $this->examParentOf($sibling));
+    }
+
+    /**
      * Bağlanan dersin program takviminde aynı saatte birleşik sınavla ilgisi olmayan bir dersin sınavı varsa
      * kayıt sessizce atlanmamalı; birleştirme açıklayıcı hatayla reddedilmeli.
      */
@@ -777,6 +814,24 @@ class ExamScheduleServiceTest extends BaseTestCase
         // 2. grubun id'si ile gönderilen kaldırma isteği 1. grubun bağını kaldırır
         (new \App\Services\LessonService())->deleteExamParentLesson(new \App\DTOs\DeleteCombineLessonDTO($groupB, 'exam', 'Güz', '2025 - 2026', \App\Enums\ExamType::FINAL));
         $this->assertNull($this->examParentOf($groupA));
+    }
+
+    /**
+     * Sınav birleştirme modalındaki "Bağlı" işareti için: her aday dersin türe göre bağlı olduğu ders döner;
+     * gruplu dersin 2. grubu ilk grubun bağını gösterir, bağı olmayan ders listede yer almaz.
+     */
+    public function testExamParentNamesByTypeIncludeGroupSiblings(): void
+    {
+        [$groupA, $groupB] = $this->insertGroupPair('Gruplu Ders');
+        $unlinked = $this->insertExtraLesson('Bağsız Ders');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $groupA, 'type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+
+        $names = (new \App\Repositories\LessonRepository())->getExamParentNames([$groupA, $groupB, $unlinked], 'Güz', '2025 - 2026');
+
+        $this->assertSame(['final-exam'], array_keys($names[$groupA]));
+        $this->assertSame($names[$groupA], $names[$groupB], '2. grup ilk grubun bağını göstermeli');
+        $this->assertArrayNotHasKey($unlinked, $names);
+        $this->assertSame([], (new \App\Repositories\LessonRepository())->getExamParentNames([$groupA], 'Bahar', '2025 - 2026'), 'Başka dönemin bağı gelmemeli');
     }
 
     public function testDailyExamLimitWarnsOnThirdExamOfSameDay(): void

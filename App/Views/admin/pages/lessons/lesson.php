@@ -5,6 +5,7 @@
  * @var string $scheduleHTML
  * @var array $combineLessonList
  * @var array $examCombineLessonList
+ * @var array<int, array<string, string>> $examCandidateParents [dersId => [examType => bağlı olduğu ders]]
  * @var array $examCombinations ['parents' => [id => ['lesson', 'examTypes']], 'children' => [...]]
  */
 
@@ -17,11 +18,11 @@ use App\Core\Gate;
  * Sınav birleştirmesi sınav türüne özel olduğundan her rozet yalnızca o türün bağlantısını kaldırır.
  */
 $lessonLinkBadge = fn() => [
-    'label' => 'Ders', 'class' => 'bg-primary', 'action' => '/ajax/deleteParentLesson',
+    'label' => 'Ders', 'class' => 'text-bg-primary', 'action' => '/ajax/deleteParentLesson',
     'title' => 'Ders bağlantısını kaldır', 'exam_type' => null,
 ];
 $examLinkBadge = fn(ExamType $examType) => [
-    'label' => $examType->label(), 'class' => 'bg-info', 'action' => '/ajax/deleteExamParentLesson',
+    'label' => $examType->label(), 'class' => $examType->badgeClass(), 'action' => '/ajax/deleteExamParentLesson',
     'title' => $examType->label() . ' sınav bağlantısını kaldır', 'exam_type' => $examType->value,
 ];
 
@@ -156,6 +157,9 @@ $examLinkBadge = fn(ExamType $examType) => [
 
                                 foreach (['Bağlı Olduğu Ders' => $parentLinks, 'Bağlı Dersler' => $childLinks] as $linkTitle => $links):
                                     if (empty($links)) continue;
+                                    // Çok bağlantılı (ör. ders + vize + final) dersler üstte; eşitlikte ders adına göre
+                                    uasort($links, fn($a, $b) => count($b['badges']) <=> count($a['badges'])
+                                        ?: strcmp($a['lesson']->getFullName(addCode: true, addProgram: true), $b['lesson']->getFullName(addCode: true, addProgram: true)));
                                 ?>
                                     <dt class="col-sm-2"><?= $linkTitle ?></dt>
                                     <dd class="col-sm-4 p-0">
@@ -460,7 +464,7 @@ $examLinkBadge = fn(ExamType $examType) => [
                         <label for="combine_exam_type" class="form-label">Sınav Türü</label>
                         <select class="form-select" name="exam_type" id="combine_exam_type" required>
                             <?php foreach (ExamType::cases() as $examType): ?>
-                                <option value="<?= $examType->value ?>"><?= $examType->label() ?></option>
+                                <option value="<?= $examType->value ?>" data-badge-class="<?= $examType->badgeClass() ?>"><?= $examType->label() ?></option>
                             <?php endforeach; ?>
                         </select>
                         <div class="form-text">
@@ -498,7 +502,7 @@ $examLinkBadge = fn(ExamType $examType) => [
                                                 echo '<option disabled>' . $programName . '</option>';
                                             }
                                             ?>
-                                            <option value="<?= $examCombineLesson->id ?>"><?= $examCombineLesson->getFullName(addCode: true, addSize: true,addProgram: true) ?>
+                                            <option value="<?= $examCombineLesson->id ?>" data-exam-parents="<?= e(json_encode($examCandidateParents[(int) $examCombineLesson->id] ?? new stdClass(), JSON_UNESCAPED_UNICODE)) ?>"><?= $examCombineLesson->getFullName(addCode: true, addSize: true,addProgram: true) ?>
                                             </option>
                                         <?php endforeach; ?>
                                     </select>
@@ -532,7 +536,7 @@ $examLinkBadge = fn(ExamType $examType) => [
                                                 echo '<option disabled>' . $programName . '</option>';
                                             }
                                             ?>
-                                            <option value="<?= $examCombineLesson->id ?>"><?= $examCombineLesson->getFullName(addCode: true, addSize: true,addProgram: true) ?>
+                                            <option value="<?= $examCombineLesson->id ?>" data-exam-parents="<?= e(json_encode($examCandidateParents[(int) $examCombineLesson->id] ?? new stdClass(), JSON_UNESCAPED_UNICODE)) ?>"><?= $examCombineLesson->getFullName(addCode: true, addSize: true,addProgram: true) ?>
                                             </option>
                                         <?php endforeach; ?>
                                     </select>

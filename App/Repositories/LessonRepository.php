@@ -155,6 +155,57 @@ class LessonRepository extends BaseRepository
     }
 
     /**
+     * Verilen derslerin sınav türüne göre bağlı olduğu (üst) dersin adını döner.
+     * "Sınav Birleştir" modalındaki aday listede bağlı dersleri işaretlemek için kullanılır.
+     * Gruplu derslerde sınav bağı ilk grupta tutulduğundan her grup ilk grubunun bağını gösterir.
+     *
+     * @param int[] $lessonIds
+     * @return array<int, array<string, string>> [dersId => [examType => üst dersin tam adı]]
+     * @throws \Exception
+     */
+    public function getExamParentNames(array $lessonIds, string $semester, string $academicYear): array
+    {
+        $lessonIds = array_values(array_unique(array_map('intval', $lessonIds)));
+        if (empty($lessonIds)) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($lessonIds), '?'));
+        $examTypes = ExamType::values();
+        $typePlaceholders = implode(',', array_fill(0, count($examTypes), '?'));
+        // Her ders ilk grubuna (en küçük group_no > 0) çevrilir, bağ ilk grup üzerinden aranır
+        $stmt = $this->db->prepare(
+            "SELECT x.id AS lesson_id, c.type, c.parent_lesson_id
+               FROM (SELECT l.id,
+                            COALESCE((SELECT f.id FROM lessons f
+                                       WHERE f.code = l.code AND f.program_id <=> l.program_id
+                                         AND f.semester_no <=> l.semester_no AND f.group_no > 0 AND l.group_no > 0
+                                       ORDER BY f.group_no, f.id LIMIT 1), l.id) AS first_id
+                       FROM lessons l WHERE l.id IN ($placeholders)) x
+               JOIN lesson_combinations c ON c.child_lesson_id = x.first_id
+              WHERE c.type IN ($typePlaceholders) AND c.semester = ? AND c.academic_year = ?"
+        );
+        $stmt->execute([...$lessonIds, ...$examTypes, $semester, $academicYear]);
+        $rows = $stmt->fetchAll(\PDO::FETCH_OBJ);
+        if (empty($rows)) {
+            return [];
+        }
+
+        $parents = [];
+        $parentIds = array_values(array_unique(array_map(fn($row) => (int) $row->parent_lesson_id, $rows)));
+        foreach ((new Lesson())->get()->where(['id' => ['in' => $parentIds]])->with(['program'])->all() as $parent) {
+            $parents[(int) $parent->id] = $parent->getFullName(addCode: true, addProgram: true);
+        }
+
+        $result = [];
+        foreach ($rows as $row) {
+            if (isset($parents[(int) $row->parent_lesson_id])) {
+                $result[(int) $row->lesson_id][$row->type] = $parents[(int) $row->parent_lesson_id];
+            }
+        }
+        return $result;
+    }
+
+    /**
      * Dersin sınav birleştirme bağlantılarını sınav türüne göre gruplayarak döner.
      * Ders sayfasında hangi sınav türünde hangi derse bağlı olduğunu göstermek için kullanılır.
      * Gruplu derslerde bağlantılar ilk grupta tutulduğundan ilk grubun bağlantıları döner

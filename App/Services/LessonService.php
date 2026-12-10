@@ -686,13 +686,22 @@ class LessonService extends BaseService
                 throw new Exception("Bir ders kendisiyle birleştirilemez.");
             }
 
-            // Child zaten başka bir sınav ebeveynine bağlıysa hata
+            // Child zaten bu türde bir sınav ebeveynine bağlıysa hata (bir dersin her türde tek üst dersi olur)
             if ($childLesson->examParentLesson) {
+                $childName = $childLesson->getFullName(addCode: true, addProgram: true);
+                $currentRoot = (new Lesson())->where(['id' => $childLesson->examParentLesson->id])->with(['program'])->first()
+                    ?: $childLesson->examParentLesson;
+                $currentRootName = $currentRoot->getFullName(addCode: true, addProgram: true);
+                $targetRootId = (int) ($parentLesson->examParentLesson->id ?? $parentLesson->id);
+                if ((int) $currentRoot->id === $targetRootId) {
+                    throw new Exception(
+                        "{$childName} zaten " . $dto->examType->label() . " programında {$currentRootName} ile birleştirilmiş."
+                    );
+                }
                 throw new Exception(
-                    $childLesson->getFullName(addCode: true, addProgram: true)
-                    . " zaten " . $dto->examType->label() . " programında "
-                    . $childLesson->examParentLesson->getFullName(addCode: true, addProgram: true)
-                    . " dersine bağlı"
+                    "{$childName} " . $dto->examType->label() . " programında {$currentRootName} dersine bağlı."
+                    . " Bu sınavları birleştirmek için {$childName} yerine {$currentRootName} dersini bağlayın"
+                    . " (ona bağlı dersler de birlikte taşınır) ya da önce {$childName} dersinin bu sınav bağını kaldırın."
                 );
             }
 

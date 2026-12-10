@@ -18,6 +18,18 @@ enum ExamType: string
     }
 
     /**
+     * Sınav türü rozetlerinin Bootstrap renk sınıfı (ders bağlantısı rozeti text-bg-primary'dir).
+     */
+    public function badgeClass(): string
+    {
+        return match($this) {
+            self::MIDTERM => 'text-bg-success',
+            self::FINAL   => 'text-bg-warning',
+            self::MAKEUP  => 'text-bg-danger',
+        };
+    }
+
+    /**
      * Tüm sınav tiplerinin string değerlerini döndürür.
      * DB sorguları ve in_array kontrolleri için kullanılır.
      *
