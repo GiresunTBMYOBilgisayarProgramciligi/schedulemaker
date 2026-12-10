@@ -158,8 +158,17 @@ $examLinkBadge = fn(ExamType $examType) => [
                                 foreach (['Bağlı Olduğu Ders' => $parentLinks, 'Bağlı Dersler' => $childLinks] as $linkTitle => $links):
                                     if (empty($links)) continue;
                                     // Çok bağlantılı (ör. ders + vize + final) dersler üstte; eşitlikte ders adına göre
+                                    // (intl yok) Türkçe alfabe sırası: özel harfler kendi temel harflerinin hemen arkasına
+                                    $trSortKey = fn(string $name) => strtr(
+                                        mb_strtolower(strtr($name, ['I' => 'ı', 'İ' => 'i'])),
+                                        ['ç' => 'c{', 'ğ' => 'g{', 'ı' => 'h{', 'ö' => 'o{', 'ş' => 's{', 'ü' => 'u{']
+                                    );
+                                    foreach ($links as &$link) {
+                                        $link['sortKey'] = $trSortKey($link['lesson']->getFullName(addCode: true, addProgram: true));
+                                    }
+                                    unset($link);
                                     uasort($links, fn($a, $b) => count($b['badges']) <=> count($a['badges'])
-                                        ?: strcmp($a['lesson']->getFullName(addCode: true, addProgram: true), $b['lesson']->getFullName(addCode: true, addProgram: true)));
+                                        ?: strcmp($a['sortKey'], $b['sortKey']));
                                 ?>
                                     <dt class="col-sm-2"><?= $linkTitle ?></dt>
                                     <dd class="col-sm-4 p-0">

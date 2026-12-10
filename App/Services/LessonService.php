@@ -701,6 +701,7 @@ class LessonService extends BaseService
                 throw new Exception(
                     "{$childName} " . $dto->examType->label() . " programında {$currentRootName} dersine bağlı."
                     . " Bu sınavları birleştirmek için {$childName} yerine {$currentRootName} dersini bağlayın"
+                    . " (bunu {$currentRootName} dersinin sayfasındaki Sınav Birleştir penceresinden de yapabilirsiniz)"
                     . " (ona bağlı dersler de birlikte taşınır) ya da önce {$childName} dersinin bu sınav bağını kaldırın."
                 );
             }
