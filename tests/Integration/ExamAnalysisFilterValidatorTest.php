@@ -18,13 +18,15 @@ class ExamAnalysisFilterValidatorTest extends BaseTestCase
         $this->validator = new ExamAnalysisFilterValidator();
     }
 
-    public function testDefaultsAreAssignedFromSettingsAndMidterm(): void
+    public function testDefaultsAreAssignedFromSettingsAndAllExamTypes(): void
     {
         $dto = $this->validator->getDTO([]);
 
         $this->assertSame((string) getSettingValue('semester'), $dto->semester);
         $this->assertSame((string) getSettingValue('academic_year'), $dto->academic_year);
-        $this->assertSame(ExamType::MIDTERM, $dto->examType());
+        // Sınav tipi seçilmezse tüm sınav tipleri analiz edilir
+        $this->assertNull($dto->examType());
+        $this->assertSame(ExamType::cases(), $dto->examTypes());
         $this->assertNull($dto->unit_id);
         $this->assertNull($dto->department_id);
     }
@@ -35,7 +37,7 @@ class ExamAnalysisFilterValidatorTest extends BaseTestCase
         $dto = $this->validator->getDTO(['semester' => '', 'academic_year' => '', 'exam_type' => '', 'unit_id' => '', 'department_id' => '']);
 
         $this->assertSame((string) getSettingValue('semester'), $dto->semester);
-        $this->assertSame(ExamType::MIDTERM, $dto->examType());
+        $this->assertNull($dto->examType());
         $this->assertNull($dto->unit_id);
     }
 
@@ -48,6 +50,7 @@ class ExamAnalysisFilterValidatorTest extends BaseTestCase
         $this->assertSame('Bahar', $dto->semester);
         $this->assertSame('2024 - 2025', $dto->academic_year);
         $this->assertSame(ExamType::MAKEUP, $dto->examType());
+        $this->assertSame([ExamType::MAKEUP], $dto->examTypes());
         $this->assertSame(3, $dto->unit_id);
         $this->assertSame(7, $dto->department_id);
     }

@@ -15,6 +15,7 @@ if (php_sapi_name() !== 'cli') {
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
 use App\DTOs\ExamAnalysisFilterDTO;
+use App\Enums\ExamType;
 use App\Exceptions\ValidationException;
 use App\Validators\Schedule\ExamAnalysisFilterValidator;
 use Dotenv\Dotenv;
@@ -48,7 +49,7 @@ function runExamReport(string $scriptFile, array $extraOptions, callable $analyz
         }
 
         $filter = (new ExamAnalysisFilterValidator())->getDTO([
-            'exam_type' => $options['type'] ?? null,
+            'exam_type' => $options['type'] ?? ExamType::MIDTERM->value,
             'semester' => $options['semester'] ?? null,
             'academic_year' => $options['year'] ?? null,
         ]);

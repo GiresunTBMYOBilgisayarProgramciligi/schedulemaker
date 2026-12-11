@@ -12,7 +12,7 @@ readonly class ExamAnalysisFilterDTO
     public function __construct(
         public string $semester,
         public string $academic_year,
-        public string $exam_type = ExamType::MIDTERM->value,
+        public ?string $exam_type = null,
         public ?int $unit_id = null,
         public ?int $department_id = null
     ) {
@@ -23,7 +23,7 @@ readonly class ExamAnalysisFilterDTO
         return new self(
             semester: (string) $data['semester'],
             academic_year: (string) $data['academic_year'],
-            exam_type: (string) ($data['exam_type'] ?? ExamType::MIDTERM->value),
+            exam_type: isset($data['exam_type']) && $data['exam_type'] !== '' ? (string) $data['exam_type'] : null,
             unit_id: isset($data['unit_id']) && $data['unit_id'] !== '' ? (int) $data['unit_id'] : null,
             department_id: isset($data['department_id']) && $data['department_id'] !== '' ? (int) $data['department_id'] : null
         );
@@ -37,9 +37,22 @@ readonly class ExamAnalysisFilterDTO
         return new self($this->semester, $this->academic_year, $this->exam_type, $unitId, $departmentId);
     }
 
-    public function examType(): ExamType
+    /**
+     * Seçilen sınav tipi; null ise tüm sınav tipleri analiz edilir.
+     */
+    public function examType(): ?ExamType
     {
-        return ExamType::from($this->exam_type);
+        return $this->exam_type !== null ? ExamType::from($this->exam_type) : null;
+    }
+
+    /**
+     * Analiz edilecek sınav tipleri: seçilen tip ya da (seçim yoksa) tümü.
+     *
+     * @return ExamType[]
+     */
+    public function examTypes(): array
+    {
+        return $this->examType() ? [$this->examType()] : ExamType::cases();
     }
 
     public function toArray(): array

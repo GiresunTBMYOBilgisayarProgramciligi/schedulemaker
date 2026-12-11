@@ -257,22 +257,59 @@ class AdminPageController extends Controller
         $departments = (new DepartmentRepository())->getAuthorized('view', []);
         $filter = $this->authorizeExamAnalysisFilters((new ExamAnalysisFilterValidator())->getDTO($filters), $units, $departments);
 
-        $examType = $filter->examType();
+        // Sınav tipi seçilmediyse tüm sınav tipleri analiz edilir
+        $examTypes = $filter->examTypes();
         $programIds = $this->filterExamAnalysisProgramIds($filter, $departments);
         $analysis = new ExamAnalysisService();
-        $examDutyStats = (new UserRepository())->getExamDutyStats($filter->semester, $filter->academic_year, $filter->unit_id, $filter->department_id);
+        $examDutyStats = (new UserRepository())->getExamDutyStats(
+            $filter->semester, $filter->academic_year, $filter->unit_id, $filter->department_id, onlyTypes: $examTypes
+        );
+        $perType = fn(callable $analyze) => $this->mergeExamAnalysisByType(array_combine(
+            array_map(fn(ExamType $t) => $t->value, $examTypes),
+            array_map($analyze, $examTypes)
+        ));
 
         return [
             "page_title"        => "Sınav Analizleri",
             "units"             => $units,
             "filters"           => $filter->toArray(),
             "examTypes"         => ExamType::cases(),
+            "analyzedExamTypes" => $examTypes,
             "examDutyStats"     => $examDutyStats,
             "examDutySummary"   => $this->summarizeExamDutyStats($examDutyStats),
-            "classOverlaps"     => $analysis->classOverlaps($examType, $filter->semester, $filter->academic_year, $programIds),
-            "dailyLimit"        => $analysis->dailyLimitViolations($examType, $filter->semester, $filter->academic_year, $programIds),
-            "incompleteLessons" => $analysis->incompleteLessons($examType, $filter->semester, $filter->academic_year, $programIds),
+            "classOverlaps"     => $perType(fn(ExamType $t) => $analysis->classOverlaps($t, $filter->semester, $filter->academic_year, $programIds)),
+            "dailyLimit"        => $perType(fn(ExamType $t) => $analysis->dailyLimitViolations($t, $filter->semester, $filter->academic_year, $programIds)),
+            "incompleteLessons" => $perType(fn(ExamType $t) => $analysis->incompleteLessons($t, $filter->semester, $filter->academic_year, $programIds)),
         ];
+    }
+
+    /**
+     * Sınav tipi başına üretilen analiz sonuçlarını tek sonuçta birleştirir.
+     * Sayaçlar toplanır ('max' gibi ayarlar ilk sonuçtan alınır), program listeleri sınav tipi sırasıyla
+     * art arda eklenir ve her programa 'exam_type' (ExamType değeri) yazılır.
+     * 'affected_program_count' sorun çıkan farklı program sayısıdır.
+     *
+     * @param array<string, array> $results ExamType değeriyle anahtarlanmış ExamAnalysisService çıktıları
+     */
+    private function mergeExamAnalysisByType(array $results): array
+    {
+        $merged = ['programs' => []];
+        foreach ($results as $type => $result) {
+            foreach ($result as $key => $value) {
+                if ($key === 'programs') {
+                    foreach ($value as $program) {
+                        $merged['programs'][] = $program + ['exam_type' => $type];
+                    }
+                } elseif (is_int($value) && $key !== 'max') {
+                    $merged[$key] = ($merged[$key] ?? 0) + $value;
+                } elseif (!array_key_exists($key, $merged)) {
+                    $merged[$key] = $value;
+                }
+            }
+        }
+        $merged['affected_program_count'] = count(array_unique(array_column($merged['programs'], 'program_id')));
+
+        return $merged;
     }
 
     /**

@@ -6,9 +6,10 @@
  * @var Unit[]       $units
  * @var array        $filters         ['academic_year', 'semester', 'exam_type', 'unit_id', 'department_id']
  * @var ExamType[]   $examTypes
+ * @var ExamType[]   $analyzedExamTypes Analiz edilen sınav tipleri (seçilen tip ya da seçim yoksa tümü)
  * @var array        $examDutyStats   UserRepository::getExamDutyStats() çıktısı
  * @var array        $examDutySummary ['total', 'assigned_count', 'unassigned_count', 'average', 'max']
- * @var array        $classOverlaps   ExamAnalysisService::classOverlaps() çıktısı
+ * @var array        $classOverlaps   ExamAnalysisService::classOverlaps() çıktısı (sınav tipleri birleştirilmiş; programlarda 'exam_type')
  * @var array        $dailyLimit      ExamAnalysisService::dailyLimitViolations() çıktısı
  * @var array        $incompleteLessons ExamAnalysisService::incompleteLessons() çıktısı
  */
@@ -19,7 +20,10 @@ use App\Helpers\TimeHelper;
 use function App\Helpers\e;
 
 $dutyWithTasks = array_filter($examDutyStats, fn($r) => $r['total'] > 0);
-$selectedExamType = ExamType::from($filters['exam_type']);
+$selectedExamType = $filters['exam_type'] ? ExamType::from($filters['exam_type']) : null;
+$examTypeLabel = $selectedExamType?->label() ?? 'Tüm Sınavlar';
+// Birden çok sınav tipi analiz ediliyorsa program başlıklarında sınav tipi gösterilir
+$showTypeInHeading = count($analyzedExamTypes) > 1;
 
 // İstatistik kutusu
 $statBox = static function (string|int|float $value, string $label, string $colClass = 'col-6'): void {
@@ -35,8 +39,11 @@ $emptyState = static function (string $iconClass, string $message): void {
 };
 
 // Program başlığı: program adı, birim ve ihlal sayısı rozeti
-$programHeading = static function (array $program, int $count, string $badgeClass): void {
-    echo '<h6 class="mb-2">' . e($program['program']) . ' <span class="text-muted small">' . e($program['unit']) . '</span>'
+$programHeading = static function (array $program, int $count, string $badgeClass) use ($showTypeInHeading): void {
+    $typeBadge = $showTypeInHeading && !empty($program['exam_type'])
+        ? '<span class="badge text-bg-light border me-1">' . e(ExamType::from($program['exam_type'])->label()) . '</span>'
+        : '';
+    echo '<h6 class="mb-2">' . $typeBadge . e($program['program']) . ' <span class="text-muted small">' . e($program['unit']) . '</span>'
         . ' <span class="badge ' . e($badgeClass) . ' ms-1">' . $count . '</span></h6>';
 };
 
@@ -95,7 +102,8 @@ $lessonLine = static fn(array $d) => e(
                             </select>
                         </div>
                         <div class="col-12 col-md-2">
-                            <select class="form-select" name="exam_type" aria-label="Sınav Tipi" title="Çakışma ve günlük sınır analizleri bu sınav tipi için yapılır">
+                            <select class="form-select" name="exam_type" aria-label="Sınav Tipi" title="Analizler bu sınav tipi için yapılır; seçilmezse tüm sınavlar">
+                                <option value="" <?= $selectedExamType === null ? 'selected' : '' ?>>Tüm Sınavlar</option>
                                 <?php foreach ($examTypes as $examType): ?>
                                     <option value="<?= e($examType->value) ?>" <?= $selectedExamType === $examType ? 'selected' : '' ?>><?= e($examType->label()) ?></option>
                                 <?php endforeach; ?>
@@ -159,7 +167,7 @@ $lessonLine = static fn(array $d) => e(
                         <div class="card-header">
                             <h3 class="card-title">
                                 <i class="bi bi-clipboard-data me-1"></i> Sınav Gözetmenlik Görevleri
-                                <span class="text-muted small ms-1"><?= e($filters['academic_year'] . ' ' . $filters['semester']) ?></span>
+                                <span class="text-muted small ms-1"><?= e($examTypeLabel . ' · ' . $filters['academic_year'] . ' ' . $filters['semester']) ?></span>
                             </h3>
                         </div>
                         <div class="card-body">
@@ -172,13 +180,13 @@ $lessonLine = static fn(array $d) => e(
                             </div>
 
                             <?php if (empty($dutyWithTasks)): ?>
-                                <?php $emptyState('bi-clipboard-x fs-2', 'Bu dönem için atanmış gözetmenlik görevi bulunamadı.') ?>
+                                <?php $emptyState('bi-clipboard-x fs-2', 'Bu filtre için atanmış gözetmenlik görevi bulunamadı.') ?>
                             <?php else: ?>
                             <div class="row g-3">
                                 <!-- Grafik -->
                                 <div class="col-12 col-xl-7">
                                     <div class="d-flex flex-wrap gap-3 mb-2 small text-body-secondary">
-                                        <?php foreach (ExamType::cases() as $examType): ?>
+                                        <?php foreach ($analyzedExamTypes as $examType): ?>
                                             <span><span class="duty-swatch seg-<?= $examType->value ?>"></span><?= e($examType->label()) ?></span>
                                         <?php endforeach; ?>
                                     </div>
@@ -187,7 +195,7 @@ $lessonLine = static fn(array $d) => e(
                                         <?php
                                             $typeSummary = implode(', ', array_map(
                                                 fn(ExamType $type) => $type->label() . ': ' . $row['by_type'][$type->value],
-                                                ExamType::cases()
+                                                $analyzedExamTypes
                                             ));
                                             $tooltip = $row['full_name'] . ' — ' . $typeSummary
                                                 . ' (Toplam ' . $row['total'] . ', ' . TimeHelper::formatDuration($row['total_minutes']) . ')';
@@ -214,7 +222,7 @@ $lessonLine = static fn(array $d) => e(
                                             <thead class="table-light sticky-top">
                                                 <tr>
                                                     <th>Öğretim Elemanı</th>
-                                                    <?php foreach (ExamType::cases() as $examType): ?>
+                                                    <?php foreach ($analyzedExamTypes as $examType): ?>
                                                         <th class="text-center"><?= e($examType->label()) ?></th>
                                                     <?php endforeach; ?>
                                                     <th class="text-center">Toplam</th>
@@ -230,8 +238,8 @@ $lessonLine = static fn(array $d) => e(
                                                             <div class="text-muted duty-department"><?= e($row['department_name']) ?></div>
                                                         <?php endif; ?>
                                                     </td>
-                                                    <?php foreach ($row['by_type'] as $count): ?>
-                                                        <td class="text-center"><?= $count ?></td>
+                                                    <?php foreach ($analyzedExamTypes as $examType): ?>
+                                                        <td class="text-center"><?= $row['by_type'][$examType->value] ?></td>
                                                     <?php endforeach; ?>
                                                     <td class="text-center fw-semibold"><?= $row['total'] ?></td>
                                                     <td class="text-end small text-nowrap"><?= TimeHelper::formatDuration($row['total_minutes']) ?></td>
@@ -253,7 +261,7 @@ $lessonLine = static fn(array $d) => e(
                         <div class="card-header">
                             <h3 class="card-title">
                                 <i class="bi bi-layers me-1"></i> Sınıf Düzeyi Çakışmaları
-                                <span class="text-muted small ms-1"><?= e($selectedExamType->label() . ' · ' . $filters['academic_year'] . ' ' . $filters['semester']) ?></span>
+                                <span class="text-muted small ms-1"><?= e($examTypeLabel . ' · ' . $filters['academic_year'] . ' ' . $filters['semester']) ?></span>
                             </h3>
                         </div>
                         <div class="card-body">
@@ -263,7 +271,7 @@ $lessonLine = static fn(array $d) => e(
                             </p>
                             <div class="row g-2 mb-3 text-center">
                                 <?php $statBox((int)$classOverlaps['conflict_count'], 'Çakışma', 'col-6') ?>
-                                <?php $statBox(count($classOverlaps['programs']), 'Etkilenen Program', 'col-6') ?>
+                                <?php $statBox((int)$classOverlaps['affected_program_count'], 'Etkilenen Program', 'col-6') ?>
                             </div>
 
                             <?php if (empty($classOverlaps['programs'])): ?>
@@ -305,7 +313,7 @@ $lessonLine = static fn(array $d) => e(
                         <div class="card-header">
                             <h3 class="card-title">
                                 <i class="bi bi-calendar-x me-1"></i> Günlük Sınav Sınırını Aşan Sınıflar
-                                <span class="text-muted small ms-1"><?= e($selectedExamType->label() . ' · ' . $filters['academic_year'] . ' ' . $filters['semester']) ?></span>
+                                <span class="text-muted small ms-1"><?= e($examTypeLabel . ' · ' . $filters['academic_year'] . ' ' . $filters['semester']) ?></span>
                             </h3>
                         </div>
                         <div class="card-body">
@@ -314,7 +322,7 @@ $lessonLine = static fn(array $d) => e(
                                 Aynı saat dilimindeki sınavlar (gruplar, sınav birleştirmeleri) tek sınav sayılır.
                             </p>
                             <div class="row g-2 mb-3 text-center">
-                                <?php $statBox(count($dailyLimit['programs']), 'Etkilenen Program', 'col-12 col-md-4 offset-md-4') ?>
+                                <?php $statBox((int)$dailyLimit['affected_program_count'], 'Etkilenen Program', 'col-12 col-md-4 offset-md-4') ?>
                             </div>
 
                             <?php if (empty($dailyLimit['programs'])): ?>
@@ -366,7 +374,7 @@ $lessonLine = static fn(array $d) => e(
                         <div class="card-header">
                             <h3 class="card-title">
                                 <i class="bi bi-hourglass-split me-1"></i> Sınav Programı Tamamlanmamış Dersler
-                                <span class="text-muted small ms-1"><?= e($selectedExamType->label() . ' · ' . $filters['academic_year'] . ' ' . $filters['semester']) ?></span>
+                                <span class="text-muted small ms-1"><?= e($examTypeLabel . ' · ' . $filters['academic_year'] . ' ' . $filters['semester']) ?></span>
                             </h3>
                         </div>
                         <div class="card-body">
@@ -377,7 +385,7 @@ $lessonLine = static fn(array $d) => e(
                             </p>
                             <div class="row g-2 mb-3 text-center">
                                 <?php $statBox((int)$incompleteLessons['incomplete_count'], 'Eksik Ders', 'col-6') ?>
-                                <?php $statBox(count($incompleteLessons['programs']), 'Etkilenen Program', 'col-6') ?>
+                                <?php $statBox((int)$incompleteLessons['affected_program_count'], 'Etkilenen Program', 'col-6') ?>
                             </div>
 
                             <?php if (empty($incompleteLessons['programs'])): ?>

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- **Sınav Analizleri sınav tipi filtresi tüm sekmelere uygulanır:** Gözetmenlik dağılımı (grafik, özet kutuları ve tablo) artık yalnızca seçilen sınav tipindeki görevleri sayar; grafik ve tabloda yalnızca o tipin sütunu gösterilir (`UserRepository::getExamDutyStats` isteğe bağlı `onlyTypes` alır).
+  - Filtrede "Tüm Sınavlar" seçeneği eklendi ve varsayılan oldu: sınav tipi seçilmezse tüm sınav tipleri analiz edilir. Sınıf çakışmaları, günlük sınav sınırı ve eksik sınav programı sekmelerinde sonuçlar her sınav tipi için hesaplanıp birleştirilir; program başlıklarında sınav tipi rozeti gösterilir.
+  - Komut satırı betikleri (`bin/exam_class_conflicts.php`, `bin/exam_daily_limit.php`) `--type` verilmezse eskisi gibi ara sınavı analiz eder.
+
 ## [0.3.7] - 2026-12-11
 
 > **Sunucu gereksinimi:** PhpSpreadsheet 5 en az PHP 8.2 ister. Güncellemeden sonra sunucuda `composer install --no-dev --optimize-autoloader` çalıştırılmalıdır.

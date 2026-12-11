@@ -83,12 +83,15 @@ class UserRepository extends BaseRepository
      * @param int|null $unitId
      * @param int|null $departmentId
      * @param int[]|null $userIds null ise kullanıcı filtresi uygulanmaz
+     * @param ExamType[]|null $onlyTypes Verilirse yalnızca bu sınav tiplerindeki görevler sayılır (total ve süre dahil);
+     *                                   by_type'ta diğer tipler 0 olur. null ise tüm sınav tipleri.
      * @return array<int, array{id:int, full_name:string, department_name:?string,
      *               by_type:array<string,int>, total:int, total_minutes:int}> by_type ExamType değerleriyle anahtarlanır
      */
-    public function getExamDutyStats(string $semester, string $academicYear, ?int $unitId = null, ?int $departmentId = null, ?array $userIds = null): array
+    public function getExamDutyStats(string $semester, string $academicYear, ?int $unitId = null, ?int $departmentId = null, ?array $userIds = null, ?array $onlyTypes = null): array
     {
         $examTypes = ExamType::values();
+        $countedTypes = $onlyTypes ? array_values(array_unique(array_map(fn(ExamType $t) => $t->value, $onlyTypes))) : $examTypes;
         $academicRoles = UserRole::getAcademicRoles();
         $placeholders = fn(array $values) => implode(',', array_fill(0, count($values), '?'));
 
@@ -139,7 +142,7 @@ class UserRepository extends BaseRepository
                 FROM schedule_items si
                 INNER JOIN schedules s ON s.id = si.schedule_id
                 WHERE s.owner_type = ?
-                  AND s.type IN (" . $placeholders($examTypes) . ")
+                  AND s.type IN (" . $placeholders($countedTypes) . ")
                   AND s.semester = ?
                   AND s.academic_year = ?
                   AND si.detail LIKE '%\"exam_assignment\"%'
@@ -153,7 +156,7 @@ class UserRepository extends BaseRepository
         $stmt->execute(array_merge(
             $examTypes,
             [OwnerType::USER->value],
-            $examTypes,
+            $countedTypes,
             [$semester, $academicYear],
             $dutyFilterParams,
             $academicRoles,

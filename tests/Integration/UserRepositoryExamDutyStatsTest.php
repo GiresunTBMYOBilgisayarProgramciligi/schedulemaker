@@ -95,6 +95,22 @@ class UserRepositoryExamDutyStatsTest extends BaseTestCase
         $this->assertSame(3, $stats[$this->userAId]['total']);
     }
 
+    public function testOnlyTypesCountsSelectedExamTypeInTotalAndDuration(): void
+    {
+        $this->addItem($this->userAId, ExamType::MIDTERM->value);
+        $this->addItem($this->userAId, ExamType::MIDTERM->value);
+        $this->addItem($this->userAId, ExamType::FINAL->value);
+
+        $stats = array_column($this->repo->getExamDutyStats(
+            self::SEMESTER, self::YEAR, userIds: [$this->userAId], onlyTypes: [ExamType::FINAL]
+        ), null, 'id');
+
+        $this->assertSame(0, $stats[$this->userAId]['by_type'][ExamType::MIDTERM->value]);
+        $this->assertSame(1, $stats[$this->userAId]['by_type'][ExamType::FINAL->value]);
+        $this->assertSame(1, $stats[$this->userAId]['total']);
+        $this->assertSame(60, $stats[$this->userAId]['total_minutes']);
+    }
+
     public function testUserIdsFilterReturnsOnlyRequestedUsersIncludingZeroDuty(): void
     {
         $this->addItem($this->userAId, ExamType::MIDTERM->value);

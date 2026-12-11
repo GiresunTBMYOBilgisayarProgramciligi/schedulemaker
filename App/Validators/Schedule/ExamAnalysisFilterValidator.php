@@ -9,7 +9,7 @@ use App\Exceptions\ValidationException;
 /**
  * Sınav analizleri sayfası filtre doğrulayıcı
  *
- * Dönem ve akademik yıl gelmezse sistem ayarlarındaki değerler, sınav tipi gelmezse vize varsayılan olarak atanır.
+ * Dönem ve akademik yıl gelmezse sistem ayarlarındaki değerler atanır; sınav tipi gelmezse tüm sınav tipleri analiz edilir.
  * Sınav tipi kısa adlarla (vize, final, but) de verilebilir; DTO'da ExamType değerine çevrilir.
  *
  * Desteklenen operasyonlar:
@@ -44,15 +44,16 @@ class ExamAnalysisFilterValidator extends BaseScheduleFilterValidator
         if (!preg_match('/^\d{4} - \d{4}$/', (string) $sanitized['academic_year'])) {
             $errors['academic_year'] = "Geçersiz akademik yıl: {$sanitized['academic_year']}";
         }
-        $examType = ExamType::fromAlias((string) $sanitized['exam_type']);
-        if (!$examType) {
+        $rawExamType = trim((string) ($sanitized['exam_type'] ?? ''));
+        $examType = $rawExamType === '' ? null : ExamType::fromAlias($rawExamType);
+        if ($rawExamType !== '' && !$examType) {
             $errors['exam_type'] = "Geçersiz sınav tipi: {$sanitized['exam_type']}";
         }
         if (!empty($errors)) {
             throw new ValidationException('Veri doğrulama hatası', $errors);
         }
 
-        $sanitized['exam_type'] = $examType->value;
+        $sanitized['exam_type'] = $examType?->value;
 
         return ExamAnalysisFilterDTO::fromArray($sanitized);
     }
@@ -60,7 +61,7 @@ class ExamAnalysisFilterValidator extends BaseScheduleFilterValidator
     protected function getDefaultValue(string $key): mixed
     {
         return match ($key) {
-            'exam_type' => ExamType::MIDTERM->value,
+            'exam_type' => null,
             default => parent::getDefaultValue($key),
         };
     }
