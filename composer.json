@@ -13,10 +13,10 @@
   "require": {
     "vlucas/phpdotenv": "^5.5",
     "ext-pdo": "*",
-    "phpoffice/phpspreadsheet": "^4.0",
+    "phpoffice/phpspreadsheet": "^5.10",
     "ext-fileinfo": "*",
     "monolog/monolog": "^3.9",
-    "phpmailer/phpmailer": "^7.1"
+    "phpmailer/phpmailer": "^7.4"
   },
   "autoload": {
     "psr-4": {
