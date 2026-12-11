@@ -10,6 +10,7 @@ use App\Models\Classroom;
 use App\Enums\ClassroomType;
 use App\Enums\OwnerType;
 use App\Enums\ScheduleItemStatus;
+use App\Enums\LessonType;
 
 class AvailabilityServiceTest extends BaseTestCase
 {
@@ -344,5 +345,73 @@ class AvailabilityServiceTest extends BaseTestCase
         $this->assertNull($byId[$freeId]->day_note);
         // Aynı gün durumu eşit: daha az görevli olan önce gelir
         $this->assertLessThan($position[$busyId], $position[$freeId]);
+    }
+
+    /**
+     * Gözetmen listesindeki "o gün dersi var" notunda staj dersleri sayılmaz: hoca staj dersi için okula gelmez.
+     */
+    public function testObserverDayNoteIgnoresInternshipLessons(): void
+    {
+        $makeLecturer = fn(string $name) => $this->insert('users', [
+            'name' => $name,
+            'last_name' => 'Test',
+            'mail' => 'obs_' . uniqid() . '@test.com',
+            'role' => 'lecturer',
+            'department_id' => $this->deptId,
+            'unit_id' => $this->unitId
+        ]);
+        $makeLesson = fn(string $name, LessonType $type) => $this->insert('lessons', [
+            'name' => $name,
+            'code' => 'OBS' . rand(100, 999),
+            'hours' => 2,
+            'department_id' => $this->deptId,
+            'program_id' => $this->progId,
+            'semester_no' => 1,
+            'type' => $type->value
+        ]);
+        // Hocanın ders programında sorgulanan güne (1) bir ders kaydı ekler
+        $addLessonDay = function (int $lecturerId, int $lessonId): void {
+            $scheduleId = $this->insert('schedules', [
+                'type' => 'lesson',
+                'owner_type' => OwnerType::USER->value,
+                'owner_id' => $lecturerId,
+                'semester' => 'Güz',
+                'academic_year' => '2025 - 2026',
+                'is_published' => 0
+            ]);
+            $this->insert('schedule_items', [
+                'schedule_id' => $scheduleId,
+                'day_index' => 1,
+                'week_index' => 0,
+                'start_time' => '08:00:00',
+                'end_time' => '11:50:00',
+                'status' => ScheduleItemStatus::SINGLE->value,
+                'data' => serialize([['lesson_id' => $lessonId, 'lecturer_id' => $lecturerId, 'classroom_id' => null]])
+            ]);
+        };
+
+        $internOnlyId = $makeLecturer('Stajlı');
+        $teachingId = $makeLecturer('Dersli');
+        $addLessonDay($internOnlyId, $makeLesson('İş Yeri Eğitimi', LessonType::INTERNSHIP));
+        $addLessonDay($teachingId, $makeLesson('Programlama', LessonType::from(1)));
+
+        $observers = $this->service->availableObservers(AvailabilityFilterDTO::fromArray([
+            'academic_year' => '2025 - 2026',
+            'semester' => 'Güz',
+            'type' => 'final-exam',
+            'day_index' => 1,
+            'items' => json_encode([['start_time' => '13:00:00', 'end_time' => '14:00:00']])
+        ]));
+        $byId = [];
+        $position = [];
+        foreach ($observers as $i => $observer) {
+            $byId[$observer->id] = $observer;
+            $position[$observer->id] = $i;
+        }
+
+        $this->assertNull($byId[$internOnlyId]->day_note);
+        $this->assertSame('Salı günü dersi var', $byId[$teachingId]->day_note);
+        // Gerçekten dersi olan hoca, yalnızca staj dersi olandan önce listelenir
+        $this->assertLessThan($position[$internOnlyId], $position[$teachingId]);
     }
 }

@@ -7,6 +7,9 @@
 ### Security
 - Güvenlik açığı bildirilen bağımlılıklar güncellendi: `phpoffice/phpspreadsheet` 4.5.0 → 5.12.0 (`^5.10`; yüklenen dosyayla SSRF/RCE, XXE ve bellek/CPU tüketimi açıkları), `phpmailer/phpmailer` 7.1.1 → 7.5.0 (`^7.4`; başlık/adres enjeksiyonu açıkları). Kullanılmayan `psr/http-*` paketleri bağımlılıklardan çıktı.
 
+### Fixed
+- Gözetmen seçim listesinde staj dersleri "o gün dersi var" notuna ve sıralamaya katılmaz; hoca staj dersi için okula gelmediğinden yalnızca staj dersi olan gün boş sayılır (`AvailabilityService::observerDayNote`).
+
 ## [0.3.6] - 2026-12-11
 
 > **Veritabanı güncellemesi gerekli (v0.3.5'ten geçişte):** `update-database.sql` dosyasının tamamı çalıştırılmalıdır; dosya yalnızca v0.3.5 sonrası değişiklikleri içerir. Hoca bağlantıları (`user_affiliations`) ders atamalarından dönem bazında yeniden oluşturulur. Mevcut `exam` bağlantıları ara sınava (`midterm-exam`) aktarılır; ders birleştirmesi olan dersler için final ve bütünleme bağlantıları da kurulur, yalnızca sınav birleştirmesi olanlar ara sınavda kalır. Şifre sıfırlama token'ları hash'li saklandığından bekleyen eski sıfırlama bağlantıları temizlenir.

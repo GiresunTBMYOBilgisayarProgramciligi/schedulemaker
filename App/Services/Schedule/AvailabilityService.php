@@ -482,6 +482,8 @@ class AvailabilityService extends BaseService
 
         // Tercih/müsait değil gibi ders içermeyen kayıtlar sayılmaz
         $hasData = fn(array $items) => count(array_filter($items, fn($i) => !empty($i->data))) > 0;
+        // Staj dersleri sayılmaz: hoca o gün staj dersi için okula gelmez
+        $lessonDayItems = array_filter($lessonDayItems, fn(ScheduleItem $i) => !empty($i->data) && !$i->isInternshipOnly());
         $has = array_filter([
             'dersi' => $hasData($lessonDayItems),
             'sınavı' => $hasData($examDayItems),
