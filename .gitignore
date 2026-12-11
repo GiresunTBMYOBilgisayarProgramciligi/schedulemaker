@@ -152,3 +152,6 @@ akademik/veriler/*
 
 # graphify knowledge graph output
 graphify-out/
+
+# Yerel akademik çalışma dosyaları
+/akademik/

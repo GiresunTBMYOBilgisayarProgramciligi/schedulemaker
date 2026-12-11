@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.6] - 2026-12-11
 
 > **Veritabanı güncellemesi gerekli (v0.3.5'ten geçişte):** `update-database.sql` dosyasının tamamı çalıştırılmalıdır; dosya yalnızca v0.3.5 sonrası değişiklikleri içerir. Hoca bağlantıları (`user_affiliations`) ders atamalarından dönem bazında yeniden oluşturulur. Mevcut `exam` bağlantıları ara sınava (`midterm-exam`) aktarılır; ders birleştirmesi olan dersler için final ve bütünleme bağlantıları da kurulur, yalnızca sınav birleştirmesi olanlar ara sınavda kalır. Şifre sıfırlama token'ları hash'li saklandığından bekleyen eski sıfırlama bağlantıları temizlenir.
 >
