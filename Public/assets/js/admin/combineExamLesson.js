@@ -93,7 +93,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 body: JSON.stringify({
                     parent_lesson_id: parseInt(finalParentId),
                     child_lesson_id: parseInt(finalChildId),
-                    exam_type: examType
+                    exam_type: examType,
+                    // Sayfada gösterilen dönem (formdaki gizli alanlar); sunucu işlemi bu döneme göre yapar
+                    semester: formData.get('semester'),
+                    academic_year: formData.get('academic_year')
                 })
             });
             const data = await res.json();

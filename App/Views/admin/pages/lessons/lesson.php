@@ -7,6 +7,9 @@
  * @var array $examCombineLessonList
  * @var array<int, array<string, string>> $examCandidateParents [dersId => [examType => bağlı olduğu ders]]
  * @var array $examCombinations ['parents' => [id => ['lesson', 'examTypes']], 'children' => [...]]
+ * @var bool $canCombine Kullanıcı bu dersin birleştirmelerini yönetebilir mi (bkz. LessonPolicy::combine)
+ * @var string $combineSemester Sayfadaki bağlantıların ve birleştirme işlemlerinin dönemi
+ * @var string $combineAcademicYear Sayfadaki bağlantıların ve birleştirme işlemlerinin akademik yılı
  */
 
 use App\Enums\ExamType;
@@ -120,8 +123,7 @@ $examLinkBadge = fn(ExamType $examType) => [
                                 <?php
                                 // ── Bağlı Olduğu Ders (ders bağlantısı + sınav türü bazında sınav bağlantıları) ──
                                 // Bağlantı kaldırılırken her zaman alt dersin (child) id'si gönderilir.
-                                // Bağı kaldırma yetkisi: bağın iki tarafından biri kapsamda olmalı; görüntülenen ders bir taraftır
-                                $canCombine = Gate::check("combine", $lesson);
+                                // Bağı kaldırma yetkisi ($canCombine, controller'dan): bağın iki tarafından biri kapsamda olmalı; görüntülenen ders bir taraftır
                                 $parentLinks = [];
                                 if ($lesson->parentLesson) {
                                     $parentLinks[$lesson->parentLesson->id] = [
@@ -187,6 +189,8 @@ $examLinkBadge = fn(ExamType $examType) => [
                                                         <form action="<?= $badge['action'] ?>" method="post"
                                                             class="d-inline ajaxDeleteParentLesson" title="<?= e($badge['title']) ?>">
                                                             <input type="hidden" name="id" value="<?= $link['childId'] ?>">
+                                                            <input type="hidden" name="semester" value="<?= e($combineSemester) ?>">
+                                                            <input type="hidden" name="academic_year" value="<?= e($combineAcademicYear) ?>">
                                                             <?php if ($badge['exam_type']): ?>
                                                                 <input type="hidden" name="exam_type" value="<?= $badge['exam_type'] ?>">
                                                             <?php endif; ?>
@@ -347,11 +351,14 @@ $examLinkBadge = fn(ExamType $examType) => [
 </main>
 <!--end::App Main-->
 
+<?php if ($canCombine): ?>
 <div class="modal" tabindex="-1" id="CombineLessonModal">
     <div class="modal-dialog">
         <div class="modal-content">
             <form action="/ajax/combineLesson" name="CombineLesson" id="CombineLesson" method="post"
                 title="Dersler birleştiriliyor">
+                <input type="hidden" name="semester" value="<?= e($combineSemester) ?>">
+                <input type="hidden" name="academic_year" value="<?= e($combineAcademicYear) ?>">
                 <div class="modal-body">
                     <div class="accordion " id="accordionCombineLesson">
                         <div class="accordion-item">
@@ -464,6 +471,8 @@ $examLinkBadge = fn(ExamType $examType) => [
         <div class="modal-content">
             <form action="/ajax/combineExamLesson" name="CombineExamLesson" id="CombineExamLesson" method="post"
                 title="Sınav birleştiriliyor">
+                <input type="hidden" name="semester" value="<?= e($combineSemester) ?>">
+                <input type="hidden" name="academic_year" value="<?= e($combineAcademicYear) ?>">
                 <div class="modal-header">
                     <h5 class="modal-title">Sınav Birleştir</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -562,3 +571,4 @@ $examLinkBadge = fn(ExamType $examType) => [
         </div>
     </div>
 </div>
+<?php endif; ?>

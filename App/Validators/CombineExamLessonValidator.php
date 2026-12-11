@@ -3,6 +3,7 @@
 namespace App\Validators;
 
 use App\Exceptions\ValidationException;
+use function App\Helpers\normalizeAcademicYear;
 use App\DTOs\CombineExamLessonDTO;
 use App\Enums\ExamType;
 
@@ -33,8 +34,8 @@ class CombineExamLessonValidator extends BaseValidator
             $errors['semester'] = 'Geçersiz dönem seçimi.';
         }
 
-        if (isset($data['academic_year']) && !preg_match('/^\d{4}-\d{4}$/', $data['academic_year'])) {
-            $errors['academic_year'] = 'Geçersiz akademik yıl formatı. Örn: 2023-2024';
+        if (isset($data['academic_year']) && normalizeAcademicYear($data['academic_year']) === null) {
+            $errors['academic_year'] = 'Geçersiz akademik yıl formatı. Örn: 2023 - 2024';
         }
 
         if (!empty($errors)) {
@@ -51,6 +52,10 @@ class CombineExamLessonValidator extends BaseValidator
     public function getDTO(array $data): CombineExamLessonDTO
     {
         $this->validate($data);
+        // Akademik yıl veritabanındaki "2026 - 2027" biçimine çevrilir ("2026-2027" de kabul edilir)
+        if (isset($data['academic_year'])) {
+            $data['academic_year'] = normalizeAcademicYear($data['academic_year']);
+        }
         return CombineExamLessonDTO::fromArray($data);
     }
 }

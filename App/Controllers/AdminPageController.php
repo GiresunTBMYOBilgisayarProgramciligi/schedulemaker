@@ -490,9 +490,20 @@ class AdminPageController extends Controller
         $assetManager->loadPageAssets('formpages');
         $assetManager->addJs('/assets/js/admin/combineLesson.js');
         $assetManager->addJs('/assets/js/admin/combineExamLesson.js');
-        
+
+        // Sayfadaki bağlantılar ve birleştirme işlemleri bu döneme aittir; formlar da bu dönemi gönderir
+        $semester = getSettingValue('semester');
+        $academicYear = getSettingValue('academic_year');
+        $canCombine = Gate::check('combine', $lesson, ['semester' => $semester, 'academic_year' => $academicYear]);
+        $lessonRepository = new LessonRepository();
+        // Birleştirme modallarının aday listeleri yalnızca birleştirme yetkisi olan kullanıcı için hesaplanır
+        $examCombineLessonList = $canCombine ? $lessonRepository->getExamCombineLessonList($lesson->id, $semester, $academicYear) : [];
+
         return [
             "lesson" => $lesson,
+            "combineSemester" => $semester,
+            "combineAcademicYear" => $academicYear,
+            "canCombine" => $canCombine,
             "page_title" => $lesson->name . " Sayfası",
             "scheduleHTML" => (new ScheduleController())->getSchedulesHTML(
                 [
@@ -530,19 +541,19 @@ class AdminPageController extends Controller
                 true,
                 true
             ),
-            'combineLessonList' => (new LessonRepository())->getCombineLessonList($lesson->lecturer?->id, $lesson->id, getSettingValue('semester'), getSettingValue('academic_year')),
+            'combineLessonList' => $canCombine ? $lessonRepository->getCombineLessonList($lesson->lecturer?->id, $lesson->id, $semester, $academicYear) : [],
 
             // "Sınav Birleştir" modalındaki seçilebilir dersler (aday liste)
-            'examCombineLessonList' => $examCombineLessonList = (new LessonRepository())->getExamCombineLessonList($lesson->id, getSettingValue('semester'), getSettingValue('academic_year')),
+            'examCombineLessonList' => $examCombineLessonList,
             // Aday derslerin sınav türüne göre bağlı olduğu ders (listede "Bağlı" işareti ve ipucu için)
-            'examCandidateParents' => (new LessonRepository())->getExamParentNames(
+            'examCandidateParents' => $canCombine ? $lessonRepository->getExamParentNames(
                 array_map(fn($candidate) => (int) $candidate->id, $examCombineLessonList),
-                getSettingValue('semester'),
-                getSettingValue('academic_year')
-            ),
+                $semester,
+                $academicYear
+            ) : [],
             // Dersin mevcut sınav bağlantıları, sınav türüne göre: ['parents' => ..., 'children' => ...]
             // (eski examParentLesson / examChildLessons gösteriminin yerine)
-            'examCombinations' => (new LessonRepository())->getExamCombinationsByType($lesson->id, getSettingValue('semester'), getSettingValue('academic_year')),
+            'examCombinations' => $lessonRepository->getExamCombinationsByType($lesson->id, $semester, $academicYear),
         ];
     }
 

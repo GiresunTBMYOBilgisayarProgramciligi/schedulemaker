@@ -183,20 +183,16 @@ class HomeRouter extends Router
      */
     private function normalizeAcademicYear(string $value): ?string
     {
-        if (!preg_match('/^\s*(\d{4})\s*(?:[-\/_ ]+\s*(\d{4}))?\s*$/', $value, $matches)) {
+        $academicYear = \App\Helpers\normalizeAcademicYear($value);
+        if ($academicYear === null) {
             return null;
         }
-
-        $startYear = (int)$matches[1];
         // Makul aralık dışındaki yıllar view'daki yıl listesini gereksiz büyütmesin
+        $startYear = (int)$academicYear;
         if ($startYear < 2000 || $startYear > (int)date('Y') + 1) {
             return null;
         }
-        if (isset($matches[2]) && (int)$matches[2] !== $startYear + 1) {
-            return null;
-        }
-
-        return $startYear . ' - ' . ($startYear + 1);
+        return $academicYear;
     }
 
     /**

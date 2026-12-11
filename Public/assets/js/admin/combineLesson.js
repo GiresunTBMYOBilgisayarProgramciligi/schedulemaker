@@ -35,7 +35,13 @@ document.addEventListener('DOMContentLoaded', function () {
         const finalParentId = hasParent ? parentId : currentLessonId;
         const finalChildId  = hasChild  ? childId  : currentLessonId;
 
-        pendingFormData = { parent_lesson_id: finalParentId, child_lesson_id: finalChildId };
+        // Sayfada gösterilen dönem (formdaki gizli alanlar); önizleme ve birleştirme bu döneme göre yapılır
+        pendingFormData = {
+            parent_lesson_id: finalParentId,
+            child_lesson_id: finalChildId,
+            semester: formData.get('semester'),
+            academic_year: formData.get('academic_year')
+        };
 
         // Önizleme isteği
         try {

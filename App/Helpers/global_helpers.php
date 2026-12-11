@@ -151,6 +151,16 @@ if (!function_exists('getAppVersion')) {
     }
 }
 
+if (!function_exists('normalizeAcademicYear')) {
+    /**
+     * Akademik yılı sistemdeki "2026 - 2027" biçimine çevirir; geçersizse null.
+     */
+    function normalizeAcademicYear(mixed $value): ?string
+    {
+        return \App\Helpers\normalizeAcademicYear($value);
+    }
+}
+
 if (!function_exists('getCurrentYearAndSemester')) {
     /**
      * Aktif akademik yıl ve dönemi döner.

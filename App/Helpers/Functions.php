@@ -76,6 +76,26 @@ function getSettingValue($key = null, $group = "general", $default = null)
 }
 
 /**
+ * Akademik yılı sistemde (veritabanı ve ayarlarda) kullanılan "2026 - 2027" biçimine çevirir.
+ * "2026-2027", "2026 - 2027", "2026/2027", "2026_2027" ve yalnızca başlangıç yılı ("2026") kabul edilir.
+ * Geçersiz değerde (ikinci yıl başlangıç yılının bir fazlası değilse dahil) null döner.
+ */
+function normalizeAcademicYear(mixed $value): ?string
+{
+    if (!is_string($value) && !is_int($value)) {
+        return null;
+    }
+    if (!preg_match('/^\s*(\d{4})\s*(?:[-\/_ ]+\s*(\d{4}))?\s*$/', (string)$value, $matches)) {
+        return null;
+    }
+    $startYear = (int)$matches[1];
+    if (isset($matches[2]) && (int)$matches[2] !== $startYear + 1) {
+        return null;
+    }
+    return $startYear . ' - ' . ($startYear + 1);
+}
+
+/**
  * "Yıl ve dönem bilgisini arada bir boşluk olacak şekilde veriri örn: 2025-2026 Güz
  * todo bu fonksiyon tek bir yerde kullanılıyor kaldırılabilir. 
  * @return bool|string

@@ -6,6 +6,8 @@ use Tests\BaseTestCase;
 use App\Validators\LessonValidator;
 use App\Validators\BulkActionValidator;
 use App\Validators\CombineLessonValidator;
+use App\Validators\CombineExamLessonValidator;
+use App\Validators\DeleteCombineLessonValidator;
 use App\Validators\Auth\ForgotPasswordValidator;
 use App\Validators\Auth\ResetPasswordValidator;
 use App\Exceptions\ValidationException;
@@ -109,6 +111,50 @@ class LessonAndActionValidatorsTest extends BaseTestCase
         $this->assertInstanceOf(CombineLessonDTO::class, $dto);
         $this->assertEquals(10, $dto->parentId);
         $this->assertEquals(20, $dto->childId);
+    }
+
+    /**
+     * Birleştirme isteklerindeki akademik yıl veritabanındaki "2026 - 2027" biçimine çevrilir;
+     * arayüzün gönderdiği biçim de, boşluksuz biçim de kabul edilir.
+     * @dataProvider combineAcademicYearProvider
+     */
+    public function testCombineValidatorsNormalizeAcademicYear(string $input): void
+    {
+        $combine = (new CombineLessonValidator())->getDTO(['parent_lesson_id' => 1, 'child_lesson_id' => 2, 'semester' => 'Bahar', 'academic_year' => $input]);
+        $exam = (new CombineExamLessonValidator())->getDTO(['parent_lesson_id' => 1, 'child_lesson_id' => 2, 'exam_type' => 'final-exam', 'semester' => 'Bahar', 'academic_year' => $input]);
+        $delete = (new DeleteCombineLessonValidator())->getDTO(['id' => 1, 'type' => 'exam', 'exam_type' => 'final-exam', 'semester' => 'Bahar', 'academic_year' => $input]);
+
+        foreach ([$combine, $exam, $delete] as $dto) {
+            $this->assertSame('2025 - 2026', $dto->academicYear);
+            $this->assertSame('Bahar', $dto->semester);
+        }
+    }
+
+    public static function combineAcademicYearProvider(): array
+    {
+        return [
+            'sistem biçimi' => ['2025 - 2026'],
+            'boşluksuz' => ['2025-2026'],
+            'eğik çizgi' => ['2025/2026'],
+        ];
+    }
+
+    /**
+     * @dataProvider invalidAcademicYearProvider
+     */
+    public function testCombineValidatorsRejectInvalidAcademicYear(string $input): void
+    {
+        $this->expectException(ValidationException::class);
+        (new CombineExamLessonValidator())->getDTO(['parent_lesson_id' => 1, 'child_lesson_id' => 2, 'exam_type' => 'final-exam', 'academic_year' => $input]);
+    }
+
+    public static function invalidAcademicYearProvider(): array
+    {
+        return [
+            'ardışık olmayan yıllar' => ['2025 - 2027'],
+            'boş' => [''],
+            'metin' => ['geçen yıl'],
+        ];
     }
 
     public function testForgotPasswordValidator(): void
