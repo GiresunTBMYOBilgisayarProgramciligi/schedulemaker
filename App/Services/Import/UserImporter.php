@@ -49,16 +49,19 @@ class UserImporter
     }
 
     /**
-     * @return array{status: string, added: int, updated: int, errorCount: int, errors: array}
+     * @param bool $sendSetupMail true ise yeni eklenen kullanıcılara şifre belirleme bağlantısı e-postayla gönderilir;
+     *        false ise kullanıcılar rastgele şifreyle, e-posta gönderilmeden kaydedilir. Güncellenen kullanıcılara gönderilmez.
+     * @return array{status: string, added: int, updated: int, mailFailed: int, errorCount: int, errors: array}
      * @throws Exception
      */
-    public function import(): array
+    public function import(bool $sendSetupMail = false): array
     {
         $userRepository        = new UserRepository();
         $userService           = new UserService();
 
 
         $addedUsers   = [];
+        $mailFailed   = 0;
         $updatedUsers = [];
         $errorCount   = 0;
         $errors       = [];
@@ -75,7 +78,7 @@ class UserImporter
             throw new Exception("Excel başlıkları beklenen formatta değil!");
         }
 
-        Database::transaction(function () use ($rows, &$errorCount, &$errors, &$addedUsers, &$updatedUsers, $userRepository, $userService) {
+        Database::transaction(function () use ($rows, &$errorCount, &$errors, &$addedUsers, &$updatedUsers, &$mailFailed, $userRepository, $userService, $sendSetupMail) {
             foreach ($rows as $index => $row) {
                 // Boş satır kontrolü
                 $isEmpty = true;
@@ -200,7 +203,10 @@ class UserImporter
                     $userService->updateUser($user);
                     $updatedUsers[$user->id] = $user->getFullName();
                 } else {
-                    $userId = $userService->saveNew($userDTO);
+                    $userId = $userService->saveNew($userDTO, $sendSetupMail, $mailSent);
+                    if ($sendSetupMail && !$mailSent) {
+                        $mailFailed++;
+                    }
                     $addedUsers[$userId] = $userData['name'] . ' ' . $userData['last_name'];
                     $this->cache['users_by_mail'][$mail] = $userRepository->findByEmail($mail);
                 }
@@ -217,6 +223,7 @@ class UserImporter
             "status"       => "success",
             "added"        => count($addedUsers),
             "updated"      => count($updatedUsers),
+            "mailFailed"   => $mailFailed,
             "errorCount"   => $errorCount,
             "errors"       => $errors,
             "addedUsers"   => $addedUsers,

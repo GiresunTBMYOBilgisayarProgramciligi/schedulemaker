@@ -668,7 +668,7 @@ class AjaxRouter extends Router
      */
     public function importUsersAction(): void
     {
-        $this->response = (new UserController())->importUsers($this->files);
+        $this->response = (new UserController())->importUsers($this->files, $this->data);
         $this->sendResponse();
     }
 

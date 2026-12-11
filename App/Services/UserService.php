@@ -7,6 +7,7 @@ use App\Core\ClientRequest;
 use App\Core\Log;
 use App\Models\User;
 use App\Services\Auth\LoginThrottle;
+use App\Services\Auth\PasswordResetService;
 use App\Services\Schedule\ScheduleService;
 use App\DTOs\UserDTO;
 use App\DTOs\LoginDTO;
@@ -214,23 +215,32 @@ class UserService extends BaseService
 
     /**
      * Yeni kullanıcı oluşturur.
-     * Şifreyi otomatik olarak hash'ler (girilmemişse rastgele 16 karakterli bir şifre atanır).
+     * Şifreyi otomatik olarak hash'ler (girilmemişse kimsenin bilmediği rastgele bir şifre atanır).
      *
      * @param UserDTO $dto Doğrulanmış ve paketlenmiş kullanıcı verileri
+     * @param bool $sendSetupMail true ise kullanıcıya şifresini belirleyeceği bağlantı e-postayla gönderilir
+     *        (bkz. PasswordResetService::sendAccountSetupLink). E-posta kayıtla aynı işlemde kuyruğa eklenir;
+     *        kayıt geri alınırsa e-posta da gönderilmez.
      * @return int Oluşturulan kullanıcının ID'si
      * @throws Exception Duplicate e-posta veya kayıt hatası
      */
-    public function saveNew(UserDTO $dto): int
+    public function saveNew(UserDTO $dto, bool $sendSetupMail = false, ?bool &$setupMailSent = null): int
     {
         $userData = $dto->toArray();
-        $password = !empty($userData['password']) ? $userData['password'] : bin2hex(random_bytes(8));
+        $password = !empty($userData['password']) ? $userData['password'] : bin2hex(random_bytes(16));
         $userData['password'] = password_hash($password, PASSWORD_DEFAULT);
 
         try {
-            return Database::transaction(function () use ($userData) {
+            $setupMailSent = null;
+            return Database::transaction(function () use ($userData, $sendSetupMail, &$setupMailSent) {
                 $user = new User();
                 $user->fill($userData);
                 $user->create();
+
+                if ($sendSetupMail) {
+                    // E-posta sorunu kullanıcı kaydını geri almaz; sonuç çağırana bildirilir
+                    $setupMailSent = (new PasswordResetService())->sendAccountSetupLink($user);
+                }
 
                 $this->logger->info("Kullanıcı eklendi: {$user->getFullName()} (ID: {$user->id})", $this->logContext([
                     'target_user_id' => $user->id,

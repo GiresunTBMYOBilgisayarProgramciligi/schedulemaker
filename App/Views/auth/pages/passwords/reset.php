@@ -11,13 +11,18 @@ use function App\Helpers\e;
                 </a>
             </div>
             <div class="card-body login-card-body">
-                <p class="login-box-msg">Şifrenizi güvenli bir şekilde sıfırlayabilirsiniz.</p>
-                <form action="/ajax/resetpassword" method="post" class="ajaxForm" title="Şifre Sıfırlama" data-toast="true"
+                <p class="login-box-msg"><?= !empty($isSetup)
+                    ? 'Hesabınız oluşturuldu. Giriş yapabilmek için şifrenizi belirleyin.'
+                    : 'Şifrenizi güvenli bir şekilde sıfırlayabilirsiniz.' ?></p>
+                <form action="/ajax/resetpassword" method="post" class="ajaxForm" title="<?= !empty($isSetup) ? 'Şifre Belirleme' : 'Şifre Sıfırlama' ?>" data-toast="true"
                     data-redirect-delay="2000">
                     <?= csrf_field() ?>
                     
                     <input type="hidden" name="token" value="<?= e($token ?? '') ?>">
                     <input type="hidden" name="email" value="<?= e($email ?? '') ?>">
+                    <?php if (!empty($isSetup)): ?>
+                        <input type="hidden" name="setup" value="1">
+                    <?php endif; ?>
                     
                     <div class="input-group mb-3">
                         <div class="form-floating">
@@ -39,7 +44,7 @@ use function App\Helpers\e;
                     <div class="row">
                         <div class="col-12">
                             <div class="d-grid gap-2">
-                                <button type="submit" class="btn btn-primary">Şifreyi Değiştir</button>
+                                <button type="submit" class="btn btn-primary"><?= !empty($isSetup) ? 'Şifreyi Belirle' : 'Şifreyi Değiştir' ?></button>
                             </div>
                         </div>
                     </div>

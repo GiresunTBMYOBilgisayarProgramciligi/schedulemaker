@@ -485,7 +485,7 @@ class AvailabilityService extends BaseService
         // Staj dersleri sayılmaz: hoca o gün staj dersi için okula gelmez
         $lessonDayItems = array_filter($lessonDayItems, fn(ScheduleItem $i) => !empty($i->data) && !$i->isInternshipOnly());
         $has = array_filter([
-            'dersi' => $hasData($lessonDayItems),
+            'dersi' => !empty($lessonDayItems),
             'sınavı' => $hasData($examDayItems),
         ]);
         if (!$has) {

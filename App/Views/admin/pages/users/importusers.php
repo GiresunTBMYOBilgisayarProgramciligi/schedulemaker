@@ -41,6 +41,19 @@
                                         <label for="importFile" class="form-label"></label>
                                         <input class="form-control" type="file" id="importFile" name="importFile" accept="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
                                     </div>
+                                    <div class="mb-3">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" value="1" id="sendSetupMail" name="send_setup_mail">
+                                            <label class="form-check-label" for="sendSetupMail">
+                                                Yeni eklenen kullanıcılara şifre belirleme e-postası gönder
+                                            </label>
+                                        </div>
+                                        <div class="form-text">
+                                            Yeni kullanıcılar rastgele bir şifreyle kaydedilir. İşaretlenirse her birine, kendi şifresini belirleyeceği
+                                            bir bağlantı (<?= intdiv(\App\Services\Auth\PasswordResetService::SETUP_LINK_TTL_MINUTES, 1440) ?> gün geçerli) gönderilir. İşaretlenmezse e-posta gitmez; kullanıcılar şifrelerini giriş
+                                            sayfasındaki "Şifremi unuttum" bağlantısıyla belirleyebilir. Güncellenen kullanıcılara e-posta gönderilmez.
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                             <div class="card-footer text-end">

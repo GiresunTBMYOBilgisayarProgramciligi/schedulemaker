@@ -69,9 +69,11 @@ use App\Enums\UserTitle;
                                     </div>
                                     <div class="col-md-6">
                                         <div class="mb-3">
-                                            <label class="form-label" for="password">Şifre</label>
-                                            <input type="password" class="form-control" id="password" name="password"
-                                                placeholder="Şifre" required>
+                                            <label class="form-label">Şifre</label>
+                                            <div class="form-text mt-0">
+                                                <i class="bi bi-envelope-check"></i>
+                                                Şifre girilmez. Kullanıcıya, kendi şifresini belirleyeceği bir bağlantı e-postayla gönderilir (<?= intdiv(\App\Services\Auth\PasswordResetService::SETUP_LINK_TTL_MINUTES, 1440) ?> gün geçerli).
+                                            </div>
                                         </div>
                                     </div>
                                 </div>

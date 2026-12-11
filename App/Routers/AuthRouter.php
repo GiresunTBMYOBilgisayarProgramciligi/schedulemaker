@@ -115,7 +115,9 @@ class AuthRouter extends Router
     public function resetpasswordAction()
     {
         GuestMiddleware::handle();
-        $this->view_data["page_title"] = "Şifre Sıfırlama";
+        // Yeni hesap e-postasındaki bağlantı (setup=1) aynı sayfayı "şifre belirleme" metinleriyle açar
+        $this->view_data["isSetup"] = ($_GET['setup'] ?? '') === '1';
+        $this->view_data["page_title"] = $this->view_data["isSetup"] ? "Şifre Belirleme" : "Şifre Sıfırlama";
         $this->view_data["token"] = $_GET['token'] ?? '';
         $this->view_data["email"] = $_GET['email'] ?? '';
         

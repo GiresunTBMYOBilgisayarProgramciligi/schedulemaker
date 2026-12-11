@@ -1,8 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.7] - 2026-12-11
 
 > **Sunucu gereksinimi:** PhpSpreadsheet 5 en az PHP 8.2 ister. Güncellemeden sonra sunucuda `composer install --no-dev --optimize-autoloader` çalıştırılmalıdır.
+>
+> **Veritabanı güncellemesi gerekli (v0.3.6'dan geçişte):** `update-database.sql` çalıştırılmalıdır (`password_resets.expires_at` sütunu). Kod güncellenmeden önce çalıştırılmalıdır; aksi halde şifre sıfırlama bağlantıları doğrulanamaz.
+
+### Changed
+- **Yeni kullanıcıda şifre girilmez:** Kullanıcı ekleme formunda şifre alanı kaldırıldı. Hesap kimsenin bilmediği rastgele bir şifreyle açılır ve kullanıcıya kendi şifresini belirleyeceği tek kullanımlık bir bağlantı e-postayla gönderilir (7 gün geçerli, `PasswordResetService::sendAccountSetupLink`). Açık şifre e-postada, kuyrukta veya loglarda tutulmaz; veritabanında yalnızca token'ın hash'i saklanır.
+  - Kullanıcı içe aktarmada "Yeni eklenen kullanıcılara şifre belirleme e-postası gönder" seçeneği vardır. İşaretlenirse yalnızca yeni eklenen kullanıcılara e-posta gider; işaretlenmezse kullanıcılar rastgele şifreyle, e-posta gönderilmeden kaydedilir ve şifrelerini "Şifremi unuttum" ile belirleyebilir.
+  - Bağlantının süresi artık kayıtta tutulur (`password_resets.expires_at`): şifre sıfırlama 1 saat, hesap kurulumu 7 gün. Bağlantı açıldığında sayfa ve sonuç mesajı "şifre belirleme" metinleriyle gösterilir.
+  - E-posta kuyruğa eklenemezse kullanıcı kaydı geri alınmaz; yönetici uyarı mesajıyla bilgilendirilir (içe aktarmada gönderilemeyen e-posta sayısı bildirilir). Göç ile kod güncellemesi arasında oluşturulan, süresi kaydedilmemiş sıfırlama bağlantıları 1 saat geçerli sayılır.
 
 ### Security
 - Güvenlik açığı bildirilen bağımlılıklar güncellendi: `phpoffice/phpspreadsheet` 4.5.0 → 5.12.0 (`^5.10`; yüklenen dosyayla SSRF/RCE, XXE ve bellek/CPU tüketimi açıkları), `phpmailer/phpmailer` 7.1.1 → 7.5.0 (`^7.4`; başlık/adres enjeksiyonu açıkları). Kullanılmayan `psr/http-*` paketleri bağımlılıklardan çıktı.

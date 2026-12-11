@@ -35,12 +35,14 @@ class UserController extends Controller
 
         Gate::authorize(PermissionType::CREATE->value, User::class, "Kullanıcı oluşturma yetkiniz yok", $dto);
 
-        // 3. Service'e gönder
-        $userId = (new UserService())->saveNew($dto);
+        // 3. Service'e gönder: şifre rastgele atanır, kullanıcı kendi şifresini e-postadaki bağlantıyla belirler
+        (new UserService())->saveNew($dto, true, $mailSent);
 
         return [
             "status" => "success",
-            "msg" => "Kullanıcı başarıyla eklendi."
+            "msg" => $mailSent
+                ? "Kullanıcı başarıyla eklendi. Şifre belirleme bağlantısı {$dto->mail} adresine gönderildi."
+                : "Kullanıcı eklendi ancak şifre belirleme e-postası gönderilemedi. Kullanıcı şifresini giriş sayfasındaki \"Şifremi unuttum\" bağlantısıyla belirleyebilir."
         ];
     }
 
@@ -109,24 +111,32 @@ class UserController extends Controller
     /**
      * Excel dosyasından kullanıcıları içe aktarır
      * @param array $files Yüklenen dosyalar
+     * @param array $requestData Form verisi: send_setup_mail işaretliyse yeni kullanıcılara şifre belirleme bağlantısı gönderilir
      * @return array
      */
-    public function importUsers(array $files): array
+    public function importUsers(array $files, array $requestData = []): array
     {
         Gate::authorize(PermissionType::CREATE->value, User::class, "Kullanıcı içe aktarma yetkiniz yok.");
 
         $uploadedFile = $this->validateUploadedFile($files);
 
         $spreadsheet = IOFactory::load($uploadedFile['tmp_name']);
+        $sendSetupMail = filter_var($requestData['send_setup_mail'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $importer    = new UserImporter($spreadsheet);
-        $result      = $importer->import();
+        $result      = $importer->import($sendSetupMail);
 
         return [
             'status'       => "success",
             'msg'          => sprintf(
-                "%d kullanıcı oluşturuldu,%d kullanıcı güncellendi. %d hatalı kayıt var",
+                "%d kullanıcı oluşturuldu, %d kullanıcı güncellendi. %d hatalı kayıt var.",
                 $result['added'], $result['updated'], $result['errorCount']
-            ),
+            ) . ($result['added'] > 0
+                ? ($sendSetupMail
+                    ? ($result['mailFailed'] > 0
+                        ? sprintf(" Yeni kullanıcılara şifre belirleme bağlantısı gönderildi; %d kullanıcıya e-posta gönderilemedi (bunlar \"Şifremi unuttum\" bağlantısını kullanabilir).", $result['mailFailed'])
+                        : " Yeni kullanıcılara şifre belirleme bağlantısı gönderildi.")
+                    : " Yeni kullanıcılara e-posta gönderilmedi; şifrelerini giriş sayfasındaki \"Şifremi unuttum\" bağlantısıyla belirleyebilirler.")
+                : ''),
             'errors'       => $result['errors'],
             'addedUsers'   => $result['addedUsers'],
             'updatedUsers' => $result['updatedUsers']
