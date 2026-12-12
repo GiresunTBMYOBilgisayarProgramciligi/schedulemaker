@@ -435,7 +435,8 @@ class ScheduleCard {
         }
 
         const availableList = this.card.querySelector('.available-schedule-items');
-        const table = this.card.querySelector('.schedule-table');
+        // Sınav programlarında görünen hafta tablosu esas alınır
+        const table = this.table || this.card.querySelector('.schedule-table');
         const thead = table ? table.querySelector('thead') : null;
 
         if (!availableList || !table || !thead) return;
@@ -472,10 +473,27 @@ class ScheduleCard {
         tableContainer.style.overflow = 'hidden';
         tableContainer.appendChild(tableClone);
 
-        this.stickyWrapper.appendChild(tableContainer);
+        // Mobil tek gün görünümünün stilleri .schedule-table-wrapper.mobile-day-view altında tanımlı;
+        // kopya başlık da aynı sarmalayıcıya alınır ki yalnızca seçili gün sütunu görünsün
+        const cloneWrapper = document.createElement('div');
+        cloneWrapper.className = 'schedule-table-wrapper';
+        cloneWrapper.appendChild(tableContainer);
+
+        this.stickyWrapper.appendChild(cloneWrapper);
         this.card.appendChild(this.stickyWrapper);
 
+        const syncDayView = () => {
+            const originalWrapper = table.closest('.schedule-table-wrapper');
+            cloneWrapper.classList.toggle('mobile-day-view', !!originalWrapper?.classList.contains('mobile-day-view'));
+            if (table.dataset.activeDay !== undefined) {
+                tableClone.dataset.activeDay = table.dataset.activeDay;
+            } else {
+                delete tableClone.dataset.activeDay;
+            }
+        };
+
         const syncWidths = () => {
+            syncDayView();
             const originalThs = thead.querySelectorAll('th');
             const cloneThs = theadClone.querySelectorAll('th');
 
