@@ -81,4 +81,36 @@ class PasswordResetServiceTest extends BaseTestCase
         $this->expectException(\Exception::class);
         $this->service->resetPassword($resetDto);
     }
+
+    public function testOlderLinkStaysValidAfterNewRequestAndAllAreRemovedAfterReset(): void
+    {
+        $resetRepo = new PasswordResetRepository();
+        // İlk istekte gönderilen (kuyruktan önce gelen) bağlantı ve süresi dolmuş eski bir bağlantı
+        $resetRepo->createToken($this->email, hash('sha256', 'ilk_baglanti'));
+        $this->getDb()->prepare("INSERT INTO password_resets (email, token, created_at, expires_at) VALUES (?, ?, NOW() - INTERVAL 2 HOUR, NOW() - INTERVAL 1 HOUR)")
+            ->execute([$this->email, hash('sha256', 'suresi_dolmus')]);
+
+        // Kullanıcı tekrar "Şifremi unuttum" der
+        $this->service->sendResetLink(new ForgotPasswordDTO($this->email));
+
+        $stmt = $this->getDb()->prepare("SELECT token FROM password_resets WHERE email = ?");
+        $stmt->execute([$this->email]);
+        $tokens = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+        $this->assertCount(2, $tokens, 'Süresi dolmuş token silinmeli, geçerli eski token ve yeni token kalmalı');
+        $this->assertNotContains(hash('sha256', 'suresi_dolmus'), $tokens);
+
+        // Eski e-postadaki bağlantı hâlâ çalışır
+        $this->service->resetPassword(new ResetPasswordDTO(
+            email: $this->email,
+            token: 'ilk_baglanti',
+            password: 'YeniGucluSifre123!',
+            passwordConfirmation: 'YeniGucluSifre123!'
+        ));
+        $user = (new User())->find($this->userId);
+        $this->assertTrue(password_verify('YeniGucluSifre123!', $user->password));
+
+        // Sıfırlamadan sonra bu e-postanın hiçbir bağlantısı kalmaz
+        $stmt->execute([$this->email]);
+        $this->assertSame([], $stmt->fetchAll(\PDO::FETCH_COLUMN));
+    }
 }

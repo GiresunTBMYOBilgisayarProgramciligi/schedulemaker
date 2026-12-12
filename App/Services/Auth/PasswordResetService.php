@@ -63,8 +63,10 @@ class PasswordResetService extends BaseService
 
         $resetRepo = new PasswordResetRepository();
 
-        // Eski tokenları sil
-        $resetRepo->deleteByEmail($dto->email);
+        // Yalnızca süresi dolmuş tokenları sil. Geçerli eski bağlantılar korunur: e-postalar kuyrukla
+        // gecikmeli gittiğinden kullanıcı birden çok kez istek yapıp önce gelen (eski) e-postadaki
+        // bağlantıya tıklayabilir. Şifre sıfırlanınca bu e-postanın tüm tokenları silinir.
+        $resetRepo->deleteExpiredByEmail($dto->email);
 
         // Veritabanında token'ın kendisi değil, hash'i saklanır (DB sızıntısında
         // token'ların doğrudan kullanılabilir olmasını engeller). E-postaya

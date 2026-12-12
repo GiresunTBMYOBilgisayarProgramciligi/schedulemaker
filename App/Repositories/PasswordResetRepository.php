@@ -24,6 +24,17 @@ class PasswordResetRepository
     }
 
     /**
+     * E-postaya ait süresi dolmuş token'ları siler; geçerli olanlara dokunmaz.
+     */
+    public function deleteExpiredByEmail(string $email): void
+    {
+        $stmt = $this->db->prepare(
+            "DELETE FROM password_resets WHERE email = ? AND COALESCE(expires_at, created_at + INTERVAL 1 HOUR) < NOW()"
+        );
+        $stmt->execute([$email]);
+    }
+
+    /**
      * Yeni bir şifre token'ı oluşturur.
      *
      * @param int $ttlMinutes Bağlantının geçerlilik süresi (dakika): şifre sıfırlama 60, yeni hesap kurulumu daha uzun
