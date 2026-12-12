@@ -57,6 +57,7 @@ class AdminPageController extends Controller
         $assetManager->addJs("/assets/js/exportSchedule.js");
         $assetManager->addJs("/assets/js/admin/ScheduleCard.js");
         $assetManager->addJs("/assets/js/admin/initializeScheduleCards.js");
+        $assetManager->addJs("/assets/js/scheduleView.js");
         $assetManager->addJs("/assets/js/getSchedule.js");
 
         $dashboardRole = match(true) {

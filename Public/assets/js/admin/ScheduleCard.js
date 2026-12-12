@@ -250,6 +250,9 @@ class ScheduleCard {
                 // Re-bind events and properties
                 await this.bindCardEvents();
 
+                // Mobil tek gün görünümünü yenilenen içerik için yeniden kur (seçili gün korunur)
+                window.ScheduleView?.initMobileDayNavigation(this.card);
+
             } else {
                 new Toast().prepareToast("Hata", result.msg || "Kart yenilenirken hata oluştu", "danger");
             }

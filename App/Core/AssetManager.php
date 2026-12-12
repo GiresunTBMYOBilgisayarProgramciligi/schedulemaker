@@ -79,6 +79,9 @@ class AssetManager
          * */
         'homeIndex' => [
             'js' => [
+                [// Hafta navigasyonu ve mobil gün gün görünüm
+                    'path' => '/assets/js/scheduleView.js'
+                ],
                 [
                     'path' => '/assets/js/exportSchedule.js'
                 ],
@@ -176,6 +179,9 @@ class AssetManager
         ],
         'editschedule' => [
             'js' => [
+                [// Hafta navigasyonu ve mobil gün gün görünüm
+                    'path' => '/assets/js/scheduleView.js'
+                ],
                 [
                     'path' => '/assets/js/formEvents.js'
                 ],
@@ -212,6 +218,9 @@ class AssetManager
         ],
         'editexamschedule' => [
             'js' => [
+                [// Hafta navigasyonu ve mobil gün gün görünüm
+                    'path' => '/assets/js/scheduleView.js'
+                ],
                 [
                     'path' => '/assets/js/formEvents.js'
                 ],
@@ -266,6 +275,9 @@ class AssetManager
         ],
         'profilepage' => [
             'js' => [
+                [// Hafta navigasyonu ve mobil gün gün görünüm
+                    'path' => '/assets/js/scheduleView.js'
+                ],
                 [
                     'path' => '/assets/js/admin/ScheduleCard.js'
                 ],
@@ -296,6 +308,9 @@ class AssetManager
         ],
         'singlepages' => [
             'js' => [
+                [// Hafta navigasyonu ve mobil gün gün görünüm
+                    'path' => '/assets/js/scheduleView.js'
+                ],
                 [
                     'path' => '/assets/js/admin/ScheduleCard.js'
                 ],
@@ -326,6 +341,9 @@ class AssetManager
         ],
         'classroompage' => [
             'js' => [
+                [// Hafta navigasyonu ve mobil gün gün görünüm
+                    'path' => '/assets/js/scheduleView.js'
+                ],
                 [
                     'path' => '/assets/js/admin/ScheduleCard.js'
                 ],
