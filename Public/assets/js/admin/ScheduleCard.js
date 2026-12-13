@@ -414,6 +414,8 @@ class ScheduleCard {
 
             if (result.status === 'success') {
                 modal.body.innerHTML = result.HTML;
+                // Pencereye AJAX ile gelen programda hafta navigasyonu (sınav) ve mobil gün görünümü kurulur
+                window.ScheduleView?.init(modal.body);
             } else {
                 modal.body.innerHTML = `<div class="alert alert-danger">${result.msg || "Program yüklenemedi"}</div>`;
             }
