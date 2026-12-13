@@ -9,6 +9,7 @@
 - **Mobilde gün gün program görünümü tüm sayfalarda:** Ana sayfa ve panodaki mobil tek gün görünümü (gün seçici, önceki/sonraki gün, kaydırma) profil, ders, derslik, program, bölüm, birim ve program düzenleme sayfalarındaki programlarda da kullanılır. Kod `getSchedule.js`'ten ayrı `scheduleView.js` dosyasına taşındı; program kartı düzenleme sonrası yenilendiğinde seçili gün korunur. Gün kısaltmaları ayırt edilebilir hale getirildi (Pzt/Paz, Cum/Cmt).
 
 ### Fixed
+- **Hoca programında gözetmenlik görevi düzenleme:** Gözetmenlik görevinde "Sınavı Düzenle" seçildiğinde artık boş bir pencere açılmaz; görevin bağlı olduğu asıl sınav kaydı (derslikler, gözetmenler, süre) yüklenir ve düzenleme o kayıt üzerinden yapılır. Kullanıcının dersin programını düzenleme yetkisi yoksa uyarı gösterilir (`/ajax/getExamPrimaryItem`).
 - **Şifre sıfırlama bağlantısı "geçersiz veya süresi dolmuş" hatası:** Her "Şifremi unuttum" isteği önceki bağlantıyı geçersiz kılıyordu; e-postalar kuyrukla gecikmeli gittiğinden birden çok istek yapan kullanıcı önce gelen (artık geçersiz) e-postadaki bağlantıya tıklayınca şifresini sıfırlayamıyordu. Yeni istekte artık yalnızca süresi dolmuş bağlantılar silinir; süresi dolmamış tüm bağlantılar çalışır ve şifre sıfırlanınca o e-postanın bütün bağlantıları silinir (`PasswordResetRepository::deleteExpiredByEmail`).
 
 ## [0.3.7] - 2026-12-11

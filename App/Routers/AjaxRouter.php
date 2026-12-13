@@ -552,6 +552,15 @@ class AjaxRouter extends Router
     }
 
     /**
+     * Gözetmenlik görevinin bağlı olduğu asıl sınav kaydını döner (düzenleme için, yetki kontrollü)
+     */
+    public function getExamPrimaryItemAction(): void
+    {
+        $this->response = (new ScheduleController())->getExamPrimaryItem($this->data);
+        $this->sendResponse();
+    }
+
+    /**
      * Sınav programı taşıma isteği (silme + kaydetme)
      */
     public function moveExamScheduleItemsAction(): void

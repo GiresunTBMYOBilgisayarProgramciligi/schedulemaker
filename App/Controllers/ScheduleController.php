@@ -594,6 +594,53 @@ class ScheduleController extends Controller
 
 
     /**
+     * Gözetmenlik/derslik ataması (exam_assignment) olan bir sınav öğesinin bağlı olduğu asıl sınav kaydını döner.
+     * Asıl kayıt, sınavın program takvimindeki öğesidir (detail.program_item_id); düzenleme bu kayıt üzerinden yapılır.
+     * Kullanıcının asıl kaydın programını güncelleme yetkisi yoksa AuthorizationException fırlatılır.
+     *
+     * @param array $requestData ['id' => sınav öğesi kimliği]
+     * @throws Exception
+     */
+    public function getExamPrimaryItem(array $requestData): array
+    {
+        $id = (int) ($requestData['id'] ?? 0);
+        $item = $id ? (new ScheduleItem())->find($id) : null;
+        if (!$item) {
+            throw new Exception("Sınav kaydı bulunamadı.");
+        }
+
+        $detail = is_string($item->detail) ? (json_decode($item->detail, true) ?: []) : ($item->detail ?: []);
+        $primaryId = ($detail['reference_type'] ?? null) === 'exam_assignment'
+            ? (int) ($detail['program_item_id'] ?? 0)
+            : (int) $item->id;
+        $primary = $primaryId === (int) $item->id ? $item : (new ScheduleItem())->find($primaryId);
+        if (!$primary) {
+            throw new Exception("Bu görevin bağlı olduğu asıl sınav kaydı bulunamadı.");
+        }
+
+        $schedule = (new ScheduleRepository())->find($primary->schedule_id);
+        if (!$schedule || !ExamType::isExamType($schedule->type)) {
+            throw new Exception("Asıl sınav kaydının programı bulunamadı.");
+        }
+        Gate::authorize(PermissionType::UPDATE->value, clone $schedule, "Bu sınavı düzenleme yetkiniz yok. Sınav, dersin programı üzerinden düzenlenebilir.");
+
+        return [
+            "status" => "success",
+            "item" => [
+                'id'          => (int) $primary->id,
+                'schedule_id' => (int) $primary->schedule_id,
+                'day_index'   => (int) $primary->day_index,
+                'week_index'  => (int) $primary->week_index,
+                'start_time'  => $primary->start_time,
+                'end_time'    => $primary->end_time,
+                'status'      => $primary->status,
+                'data'        => $primary->data,
+                'detail'      => $primary->detail,
+            ],
+        ];
+    }
+
+    /**
      * Programı bulup güncelleme yetkisini Policy üzerinden kontrol eder.
      * @throws Exception
      */

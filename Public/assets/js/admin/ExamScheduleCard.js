@@ -229,8 +229,23 @@ class ExamScheduleCard extends ScheduleCard {
             }
         }
 
-        const itemData = this.getLessonItemData(lessonCard);
+        let itemData = this.getLessonItemData(lessonCard);
         if (!itemData) return;
+
+        // Gözetmenlik/derslik görevi kendi başına düzenlenmez: bağlı olduğu asıl sınav kaydı
+        // (dersin program takvimindeki öğesi) yüklenir ve düzenleme onun üzerinden yapılır.
+        // Yetki sunucuda asıl kaydın programına göre kontrol edilir.
+        let primaryItem = null;
+        if (detail.reference_type === 'exam_assignment') {
+            primaryItem = await this.fetchExamPrimaryItem(scheduleItemId);
+            if (!primaryItem) return;
+            if (primaryItem.detail?.is_locked) {
+                new Toast().prepareToast("Uyarı", "Kilitli bir sınav ögesi düzenlenemez. Önce kilidi açın.", "warning");
+                return;
+            }
+            detail = primaryItem.detail || {};
+            itemData = { ...primaryItem, data: Array.isArray(primaryItem.data) ? primaryItem.data : [primaryItem.data] };
+        }
 
         const currentHours = this.getDurationInHours(itemData.start_time, itemData.end_time) || 1;
 
@@ -277,6 +292,13 @@ class ExamScheduleCard extends ScheduleCard {
 
             // 2. Yeni öğeleri oluştur
             const newItems = this.generateScheduleItems(result, classroom);
+            if (primaryItem) {
+                // Asıl kayıt programa aittir: yeni öğe de aynı programa, hoca/derslik olmadan yazılır
+                newItems.forEach(item => {
+                    item.schedule_id = primaryItem.schedule_id;
+                    item.data = item.data.map(d => ({ ...d, lecturer_id: null, classroom_id: null }));
+                });
+            }
 
             // 3. Silinecek eski öğeyi DTO verisi olarak hazırla
             const deletedItems = [itemData];
@@ -291,6 +313,32 @@ class ExamScheduleCard extends ScheduleCard {
             new Toast().prepareToast("Hata", errorMessage, "danger");
         } finally {
             this.resetDraggedLesson();
+        }
+    }
+
+    /**
+     * Gözetmenlik görevinin bağlı olduğu asıl sınav kaydını getirir.
+     * Yetki yoksa ya da kayıt bulunamazsa uyarı gösterip null döner.
+     */
+    async fetchExamPrimaryItem(scheduleItemId) {
+        const data = new FormData();
+        data.append('id', scheduleItemId);
+        try {
+            const response = await fetch('/ajax/getExamPrimaryItem', {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: data
+            });
+            const result = await response.json();
+            if (result.status !== 'success' || !result.item) {
+                new Toast().prepareToast("Hata", result.msg || "Asıl sınav kaydı alınamadı.", "danger");
+                return null;
+            }
+            return result.item;
+        } catch (error) {
+            console.error("fetchExamPrimaryItem error:", error);
+            new Toast().prepareToast("Hata", "Asıl sınav kaydı alınırken sistem hatası oluştu.", "danger");
+            return null;
         }
     }
 
