@@ -83,10 +83,12 @@ use function App\Helpers\getSettingValue;
                                         </option>
                                     </select>
                                     <span class="input-group-text"> - </span>
+                                    <?php /* Bugünün tarihine göre sıradaki sınav türü seçili gelir (AdminPageController::currentExamType) */ ?>
+                                    <?php $selectedExamType = $selected_exam_type ?? ExamType::MIDTERM; ?>
                                     <select class="form-select" id="schedule_type" name="schedule_type">
-                                        <option value="<?= ExamType::MIDTERM->value ?>">Ara Sınav</option>
-                                        <option value="<?= ExamType::FINAL->value ?>">Final</option>
-                                        <option value="<?= ExamType::MAKEUP->value ?>">Bütünleme</option>
+                                        <?php foreach ([[ExamType::MIDTERM, 'Ara Sınav'], [ExamType::FINAL, 'Final'], [ExamType::MAKEUP, 'Bütünleme']] as [$examTypeOption, $examTypeLabel]): ?>
+                                            <option value="<?= $examTypeOption->value ?>" <?= $selectedExamType === $examTypeOption ? 'selected' : '' ?>><?= $examTypeLabel ?></option>
+                                        <?php endforeach; ?>
                                     </select>
                                     <button type="button" class="btn btn-warning" id="btn-show-schedule-notes" title="Hoca Notları & İstekleri">
                                         <i class="bi bi-journal-text me-1"></i>Notlar<span id="schedule-notes-count"></span>

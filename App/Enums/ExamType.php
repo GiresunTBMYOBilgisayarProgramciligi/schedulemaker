@@ -79,4 +79,39 @@ enum ExamType: string
             self::MAKEUP  => 'makeup_start_date',
         };
     }
+
+    /**
+     * Sınav bitiş tarih ayar anahtarını döndürür.
+     */
+    public function endDateSettingKey(): string
+    {
+        return str_replace('_start_date', '_end_date', $this->startDateSettingKey());
+    }
+
+    /**
+     * Sınav döneminin gün sayısı (bitiş tarihi ayarı yoksa başlangıçtan hesaplamak için): final iki hafta, diğerleri bir hafta.
+     */
+    public function durationDays(): int
+    {
+        return $this === self::FINAL ? 14 : 7;
+    }
+
+    /**
+     * Verilen tarihte sırada olan sınav türü: ara sınav dönemi bitene kadar ara sınav, bittikten sonra final,
+     * final dönemi (iki hafta) bittikten sonra bütünleme.
+     *
+     * @param array<string, string|null> $endDates ExamType değeriyle anahtarlanmış dönem bitiş tarihleri (Y-m-d); bilinmeyen null
+     */
+    public static function forDate(\DateTimeInterface $date, array $endDates): self
+    {
+        $day = $date->format('Y-m-d');
+        foreach ([self::MIDTERM, self::FINAL] as $type) {
+            $end = $endDates[$type->value] ?? null;
+            if ($end === null || $day <= $end) {
+                return $type;
+            }
+        }
+
+        return self::MAKEUP;
+    }
 }

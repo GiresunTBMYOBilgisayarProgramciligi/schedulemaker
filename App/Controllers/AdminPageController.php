@@ -1116,6 +1116,7 @@ class AdminPageController extends Controller
             "selected_lecturer_id" => $selectedLecturerId,
             "selected_lecturer_unit_id" => $selectedLecturerUnitId,
             "active_tab" => !empty($selectedLecturerId) ? 'lecturer' : 'program',
+            "selected_exam_type" => $this->currentExamType(),
         ];
         $userRepository = new UserRepository();
         if (Gate::allowsRole(UserRole::SubManager)) {
@@ -1125,6 +1126,25 @@ class AdminPageController extends Controller
             $view_data['lecturers'] = $userRepository->findBy(['department_id' => ['in' => $deptIds], 'role' => ['in' => UserRole::getAcademicRoles()]]);
         }
         return $view_data;
+    }
+
+    /**
+     * Bugünün tarihine göre sıradaki sınav türü (ayarlardaki sınav dönemi tarihlerinden).
+     * Bitiş tarihi ayarı yoksa başlangıç tarihinden dönem süresi kadar sonrası kullanılır.
+     */
+    private function currentExamType(): ExamType
+    {
+        $endDates = [];
+        foreach (ExamType::cases() as $type) {
+            $end = getSettingValue($type->endDateSettingKey(), 'exam');
+            if (empty($end) && ($start = getSettingValue($type->startDateSettingKey(), 'exam'))) {
+                $startDate = \DateTimeImmutable::createFromFormat('!Y-m-d', (string)$start);
+                $end = $startDate ? $startDate->modify('+' . ($type->durationDays() - 1) . ' days')->format('Y-m-d') : null;
+            }
+            $endDates[$type->value] = $end ?: null;
+        }
+
+        return ExamType::forDate(new \DateTimeImmutable('today'), $endDates);
     }
 
     /**
