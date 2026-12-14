@@ -343,6 +343,28 @@ class ExamScheduleCard extends ScheduleCard {
     }
 
     /**
+     * Gözetmen listesindeki bir satır: ad ve sağda sabit sütunlarda küçük ikonlar
+     * (tercih edilen saat, o gün ders, o gün sınav, gözetmenlik sayısı). Boş sütunlar yer tutar ki ikonlar hizalı kalsın.
+     */
+    static observerOptionHTML(d, escape) {
+        const flag = (on, icon, title) => on
+            ? `<span class="observer-flag" title="${title}"><i class="bi ${icon}"></i></span>`
+            : `<span class="observer-flag"></span>`;
+        const duty = d.duty !== undefined && d.duty !== ''
+            ? `<span class="observer-duty" title="Bu sınav türündeki gözetmenlik sayısı"><i class="bi bi-eye"></i>${escape(String(d.duty))}</span>`
+            : '';
+        return `<div class="observer-option${d.prefers ? ' is-preferred' : ''}" title="${escape(d.note || '')}">
+                    <span class="observer-name">${escape(d.name || d.text)}</span>
+                    <span class="observer-flags">
+                        ${flag(d.prefers, 'bi-star-fill text-warning', 'Bu saati tercih ediyor')}
+                        ${flag(d.lesson, 'bi-book', 'O gün dersi var')}
+                        ${flag(d.exam, 'bi-journal-check', 'O gün sınavı var')}
+                        ${duty}
+                    </span>
+                </div>`;
+    }
+
+    /**
      * Sınav atama modalını açar (Çoklu derslik ve gözetmen seçimi).
      * initialData verilirse mevcut verileri doldurur (düzenleme modu).
      */
@@ -369,6 +391,12 @@ class ExamScheduleCard extends ScheduleCard {
                            <small class="text-danger d-none" id="remaining-info"><strong>Kalan Mevcut:</strong> <span id="remaining-count">0</span></small>
                         </div>
                     </div>
+                </div>
+                <div class="observer-legend small text-body-secondary mb-2">
+                    <span><i class="bi bi-star-fill text-warning"></i> Bu saati tercih ediyor</span>
+                    <span><i class="bi bi-book"></i> O gün dersi var</span>
+                    <span><i class="bi bi-journal-check"></i> O gün sınavı var</span>
+                    <span><i class="bi bi-eye"></i> Gözetmenlik sayısı</span>
                 </div>
                 <div id="classroom-observer-rows" class="mb-2">
                     <!-- Satırlar buraya gelecek -->
@@ -501,7 +529,11 @@ class ExamScheduleCard extends ScheduleCard {
                 // Sunucudan gelen sıra (dersi/sınavı olanlar önde) korunsun diye seçeneklere sıra numarası verilir
                 const allOptions = Array.from(selectElement.options)
                     .filter(o => o.value)
-                    .map((o, i) => ({ value: o.value, text: o.innerText, name: o.dataset.name, rank: i }));
+                    .map((o, i) => ({
+                        value: o.value, text: o.innerText, name: o.dataset.name, rank: i,
+                        prefers: !!o.dataset.prefers, lesson: !!o.dataset.lesson, exam: !!o.dataset.exam,
+                        duty: o.dataset.duty, note: o.dataset.note || ''
+                    }));
                 selectElement.innerHTML = "";
                 const ts = new TomSelect(selectElement, {
                     placeholder: placeholder,
@@ -513,6 +545,11 @@ class ExamScheduleCard extends ScheduleCard {
                     labelField: 'text',
                     searchField: ['text'],
                     sortField: [{ field: 'rank' }],
+                    render: {
+                        option: (d, escape) => ExamScheduleCard.observerOptionHTML(d, escape),
+                        // Seçilen gözetmen etiketinde yalnızca ad görünür
+                        item: (d, escape) => `<div>${escape(d.name || d.text)}</div>`,
+                    },
                 });
                 ts.allObserverOptions = allOptions;
                 tomSelectInstances.set(selectElement, ts);

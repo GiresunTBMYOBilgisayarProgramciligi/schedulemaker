@@ -358,6 +358,8 @@ class AvailabilityService extends BaseService
             ])->all() : [];
 
             $isAvailable = true;
+            // Sınav saatine denk gelen tercih kaydı hocayı elemez, yalnızca işaretler (bir kez)
+            $prefersSlot = false;
             foreach ($itemsToCheck as $checkItem) {
                 foreach ($existingItems as $existingItem) {
                     if (
@@ -369,7 +371,7 @@ class AvailabilityService extends BaseService
                         )
                     ) {
                         if ($existingItem->status == ScheduleItemStatus::PREFERRED->value) {
-                            $observer->title = "**" . $observer->title;
+                            $prefersSlot = true;
                             continue;
                         }
                         $isAvailable = false;
@@ -379,22 +381,19 @@ class AvailabilityService extends BaseService
             }
 
             if ($isAvailable) {
-                $observer->day_note = $this->observerDayNote($observer, $dto, $existingItems);
+                [$hasLesson, $hasExam] = $this->observerDayPresence($observer, $dto, $existingItems);
+                $observer->prefers_slot = $prefersSlot;
+                $observer->day_has_lesson = $hasLesson;
+                $observer->day_has_exam = $hasExam;
+                $observer->day_note = $this->observerDayNote($dto, $prefersSlot, $hasLesson, $hasExam);
                 $availableObservers[] = $observer;
             }
         }
 
         $this->attachExamDutyCounts($availableObservers, $dto);
 
-        // Hem dersi hem sınavı olanlar en üstte, ardından biri olanlar, sonra diğerleri;
-        // aynı grupta daha az görevi olan önce gelir (görev dağılımı dengelensin diye, usort kararlıdır)
-        $rank = fn(User $o) => $o->day_note === null ? 0 : (str_contains($o->day_note, ' ve ') ? 2 : 1);
-        usort(
-            $availableObservers,
-            fn(User $a, User $b) => [$rank($b), $a->exam_duty_count] <=> [$rank($a), $b->exam_duty_count]
-        );
-
-        return $availableObservers;
+        // Tercih edilen saat, o gün okulda olma (ders/sınav) ve görev yükü harmanlanarak sıralanır
+        return ObserverRanking::sort($availableObservers);
     }
 
     /**
@@ -456,15 +455,14 @@ class AvailabilityService extends BaseService
     }
 
     /**
-     * Gözetmenin sınavın yapılacağı gündeki ders ve sınavlarını kısa metin olarak döndürür.
+     * Gözetmenin sınavın yapılacağı gün okulda olup olmadığını döner: o gün dersi ve başka sınavı var mı.
+     * Staj dersleri sayılmaz (hoca staj dersi için okula gelmez); tercih/müsait değil gibi ders içermeyen kayıtlar da sayılmaz.
      *
-     * @param User $observer
-     * @param AvailabilityFilterDTO $dto
      * @param ScheduleItem[] $examDayItems Gözetmenin aynı tipteki programında o güne ait kayıtları
-     * @return string|null Örn. "Çarşamba günü dersi ve sınavı var"; yoksa null
+     * @return array{0: bool, 1: bool} [o gün dersi var, o gün sınavı var]
      * @throws Exception
      */
-    private function observerDayNote(User $observer, AvailabilityFilterDTO $dto, array $examDayItems): ?string
+    private function observerDayPresence(User $observer, AvailabilityFilterDTO $dto, array $examDayItems): array
     {
         $lessonSchedule = $this->scheduleRepo->findByOwnerAndPeriod(
             OwnerType::USER->value,
@@ -480,22 +478,30 @@ class AvailabilityService extends BaseService
             'week_index'  => 0,
         ])->all() : [];
 
-        // Tercih/müsait değil gibi ders içermeyen kayıtlar sayılmaz
-        $hasData = fn(array $items) => count(array_filter($items, fn($i) => !empty($i->data))) > 0;
-        // Staj dersleri sayılmaz: hoca o gün staj dersi için okula gelmez
-        $lessonDayItems = array_filter($lessonDayItems, fn(ScheduleItem $i) => !empty($i->data) && !$i->isInternshipOnly());
-        $has = array_filter([
-            'dersi' => !empty($lessonDayItems),
-            'sınavı' => $hasData($examDayItems),
-        ]);
-        if (!$has) {
-            return null;
+        $hasLesson = !empty(array_filter($lessonDayItems, fn(ScheduleItem $i) => !empty($i->data) && !$i->isInternshipOnly()));
+        $hasExam = !empty(array_filter($examDayItems, fn(ScheduleItem $i) => !empty($i->data)));
+
+        return [$hasLesson, $hasExam];
+    }
+
+    /**
+     * Gözetmen için tek satırlık not: tercih edilen saat ve o günkü ders/sınav durumu.
+     * Örn. "Bu saati tercih ediyor · Salı günü dersi ve sınavı var"; hiçbiri yoksa null.
+     */
+    private function observerDayNote(AvailabilityFilterDTO $dto, bool $prefersSlot, bool $hasLesson, bool $hasExam): ?string
+    {
+        $parts = [];
+        if ($prefersSlot) {
+            $parts[] = 'Bu saati tercih ediyor';
+        }
+        $has = array_keys(array_filter(['dersi' => $hasLesson, 'sınavı' => $hasExam]));
+        if ($has) {
+            $days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+            $dayName = $days[$dto->day_index] ?? "Bu";
+            $parts[] = "$dayName günü " . implode(' ve ', $has) . " var";
         }
 
-        $days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
-        $dayName = $days[$dto->day_index] ?? "Bu";
-
-        return "$dayName günü " . implode(' ve ', array_keys($has)) . " var";
+        return $parts ? implode(' · ', $parts) : null;
     }
 
     /**

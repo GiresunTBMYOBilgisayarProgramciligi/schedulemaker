@@ -38,8 +38,16 @@ class User extends Model
     public ?string $day_note = null;
     /** Gözetmen seçiminde gösterilen, düzenlenen sınav türündeki gözetmenlik görevi sayısı (DB'ye yazılmaz) */
     public ?int $exam_duty_count = null;
+    /** Gözetmen seçiminde: hoca sınav saatini tercih edilen saat olarak işaretlemiş (DB'ye yazılmaz) */
+    public ?bool $prefers_slot = null;
+    /** Gözetmen seçiminde: sınav günü dersi var (staj hariç) (DB'ye yazılmaz) */
+    public ?bool $day_has_lesson = null;
+    /** Gözetmen seçiminde: sınav günü başka sınavı/görevi var (DB'ye yazılmaz) */
+    public ?bool $day_has_exam = null;
+    /** Gözetmen seçiminde sıralama puanı, ObserverRanking (DB'ye yazılmaz) */
+    public ?int $rank_score = null;
     protected array $dateFields = ['register_date', 'last_login'];
-    protected array $excludeFromDb = ['department', 'program', 'unit', 'schedules', 'lessons', 'affiliations', 'day_note', 'exam_duty_count'];
+    protected array $excludeFromDb = ['department', 'program', 'unit', 'schedules', 'lessons', 'affiliations', 'day_note', 'exam_duty_count', 'prefers_slot', 'day_has_lesson', 'day_has_exam', 'rank_score'];
     protected string $table_name = "users";
 
 

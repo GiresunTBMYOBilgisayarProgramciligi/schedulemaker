@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Changed
+- **Gözetmen seçim listesi yeniden düzenlendi:** Tercih edilen saat işareti (`**`) kaldırıldı; bu işaret gözetmenin unvanına ekleniyor ve seçilince sınav kaydındaki gözetmen adına (program kartı, Excel/takvim çıktıları, e-postalar) yazılıyordu, birden çok tercih parçasıyla örtüşen saatlerde de tekrarlanıyordu ("****").
+  - Tercih edilen saat, o gün dersi/sınavı olma ve gözetmenlik sayısı tek şablonda, adın sağında hizalı küçük ikonlarla gösterilir (★ tercih, kitap: o gün dersi var, onay: o gün sınavı var, göz: gözetmenlik sayısı); pencerede kısa bir açıklama satırı vardır, ayrıntı satırın ipucunda yazar. Kayda yalnızca ad yazılır.
+  - Sıralama tek puanla yapılır (`ObserverRanking`): sınav saatini tercih eden hoca her zaman en üstte; ardından o gün dersi (sonra sınavı) olanlar öne çıkar, görev yükü bu avantajı törpüler (en az görevliden her fazla görev puan düşürür, en fazla 6 görevlik), eşitlikte az görevli önde.
+  - Tercih, sınavın haftasına göre değerlendirilir (final sınavının haftaları ayrı).
 - **Sınav Analizleri sınav tipi filtresi tüm sekmelere uygulanır:** Gözetmenlik dağılımı (grafik, özet kutuları ve tablo) artık yalnızca seçilen sınav tipindeki görevleri sayar; grafik ve tabloda yalnızca o tipin sütunu gösterilir (`UserRepository::getExamDutyStats` isteğe bağlı `onlyTypes` alır).
   - Filtrede "Tüm Sınavlar" seçeneği eklendi ve varsayılan oldu: sınav tipi seçilmezse tüm sınav tipleri analiz edilir. Sınıf çakışmaları, günlük sınav sınırı ve eksik sınav programı sekmelerinde sonuçlar her sınav tipi için hesaplanıp birleştirilir; program başlıklarında sınav tipi rozeti gösterilir.
   - Komut satırı betikleri (`bin/exam_class_conflicts.php`, `bin/exam_daily_limit.php`) `--type` verilmezse eskisi gibi ara sınavı analiz eder.

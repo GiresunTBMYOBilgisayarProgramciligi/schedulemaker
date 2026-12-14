@@ -732,11 +732,15 @@ class ScheduleCard {
                     option.dataset.size = item.class_size;
                     option.dataset.examSize = item.exam_size;
                 } else {
-                    // Saf ad ayrıca saklanır; metne eklenen notlar kayıtta ada karışmasın
-                    option.dataset.name = `${item.title} ${item.name} ${item.last_name}`;
+                    // Seçenek metni yalnızca addır (kayda bu yazılır); tercih/gün/görev bilgileri ayrı
+                    // veri alanlarında taşınır ve listede ikon olarak gösterilir (ExamScheduleCard)
+                    option.dataset.name = [item.title, item.name, item.last_name].filter(Boolean).join(' ');
                     option.innerText = option.dataset.name;
-                    if (item.day_note) option.innerText += ` — ${item.day_note}`;
-                    if (item.exam_duty_count != null) option.innerText += ` · ${item.exam_duty_count} görev`;
+                    option.dataset.prefers = item.prefers_slot ? '1' : '';
+                    option.dataset.lesson = item.day_has_lesson ? '1' : '';
+                    option.dataset.exam = item.day_has_exam ? '1' : '';
+                    if (item.exam_duty_count != null) option.dataset.duty = item.exam_duty_count;
+                    if (item.day_note) option.dataset.note = item.day_note;
                 }
                 targetSelect.appendChild(option);
             });

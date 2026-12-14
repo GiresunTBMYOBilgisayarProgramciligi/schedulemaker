@@ -1403,3 +1403,53 @@
             padding: 0.18rem 0.5rem !important;
         }
     }
+/* ===== Sınav gözetmeni seçim listesi: ad + küçük ikon sütunları ===== */
+.observer-option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.observer-option .observer-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.observer-option .observer-flags {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    flex: 0 0 auto;
+    font-size: 0.8rem;
+    color: var(--bs-secondary-color);
+}
+
+.observer-option .observer-flag {
+    display: inline-block;
+    width: 1.1rem;
+    text-align: center;
+}
+
+.observer-option .observer-duty {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.2rem;
+    min-width: 2.2rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.observer-option.is-preferred .observer-name {
+    font-weight: 600;
+}
+
+.observer-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.25rem 1rem;
+    font-size: 0.75rem;
+}

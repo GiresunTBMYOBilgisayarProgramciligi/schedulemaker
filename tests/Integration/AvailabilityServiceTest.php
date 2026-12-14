@@ -414,4 +414,69 @@ class AvailabilityServiceTest extends BaseTestCase
         // Gerçekten dersi olan hoca, yalnızca staj dersi olandan önce listelenir
         $this->assertLessThan($position[$internOnlyId], $position[$teachingId]);
     }
+
+    /**
+     * Sınav saatine denk gelen tercih kaydı hocayı elemez; tek bir bayrakla işaretler, unvana dokunmaz
+     * ve hoca listenin en başına gelir. Saatin birden çok tercih parçasıyla örtüşmesi tekrar üretmez.
+     */
+    public function testPreferredSlotIsFlaggedOnceAndRankedFirst(): void
+    {
+        $makeLecturer = fn(string $name) => $this->insert('users', [
+            'name' => $name,
+            'last_name' => 'Test',
+            'title' => 'Öğr. Gör.',
+            'mail' => 'pref_' . uniqid() . '@test.com',
+            'role' => 'lecturer',
+            'department_id' => $this->deptId,
+            'unit_id' => $this->unitId
+        ]);
+        $preferringId = $makeLecturer('Tercihli');
+        $otherId = $makeLecturer('Tercihsiz');
+
+        $scheduleId = $this->insert('schedules', [
+            'type' => 'final-exam',
+            'owner_type' => OwnerType::USER->value,
+            'owner_id' => $preferringId,
+            'semester' => 'Güz',
+            'academic_year' => '2025 - 2026',
+            'is_published' => 0
+        ]);
+        // Sınav saati (10:00-12:00) iki ayrı tercih parçasıyla örtüşür
+        foreach ([['10:00:00', '10:30:00'], ['11:00:00', '11:30:00']] as [$start, $end]) {
+            $this->insert('schedule_items', [
+                'schedule_id' => $scheduleId,
+                'day_index' => 1,
+                'week_index' => 1,
+                'start_time' => $start,
+                'end_time' => $end,
+                'status' => ScheduleItemStatus::PREFERRED->value,
+                'data' => serialize([])
+            ]);
+        }
+
+        $find = function (int $weekIndex) {
+            $observers = $this->service->availableObservers(AvailabilityFilterDTO::fromArray([
+                'academic_year' => '2025 - 2026',
+                'semester' => 'Güz',
+                'type' => 'final-exam',
+                'day_index' => 1,
+                'week_index' => $weekIndex,
+                'items' => json_encode([['start_time' => '10:00:00', 'end_time' => '12:00:00']])
+            ]));
+            return array_values($observers);
+        };
+
+        $observers = $find(1);
+        $byId = array_column(array_map(fn($o) => ['id' => $o->id, 'o' => $o], $observers), 'o', 'id');
+
+        $this->assertSame($preferringId, $observers[0]->id, 'Tercih eden hoca en başta');
+        $this->assertTrue($byId[$preferringId]->prefers_slot);
+        $this->assertFalse($byId[$otherId]->prefers_slot);
+        $this->assertSame('Öğr. Gör.', $byId[$preferringId]->title, 'Unvana işaret eklenmez');
+        $this->assertSame('Bu saati tercih ediyor', $byId[$preferringId]->day_note);
+
+        // Tercih başka haftaya ait: final sınavının 1. haftasında (week_index 0) işaret yok
+        $byIdWeek0 = array_column(array_map(fn($o) => ['id' => $o->id, 'o' => $o], $find(0)), 'o', 'id');
+        $this->assertFalse($byIdWeek0[$preferringId]->prefers_slot);
+    }
 }
