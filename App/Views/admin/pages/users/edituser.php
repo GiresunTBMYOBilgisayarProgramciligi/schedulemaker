@@ -115,11 +115,11 @@ use App\Enums\UserTitle;
                                     <div class="col-md-4">
                                         <div class="mb-3">
                                             <label class="form-label" for="unit_id">Üst Birim</label>
-                                            <select class="form-select tom-select" id="unit_id" name="unit_id">
+                                            <select class="form-select tom-select" id="unit_id" name="unit_id" data-include-inactive="1">
                                                 <option value="">Birim Seçiniz (Opsiyonel)</option>
                                                 <?php foreach ($units as $unit): ?>
                                                     <option value="<?= $unit->id ?>" <?= $unit->id == $user->unit_id ? 'selected' : '' ?>>
-                                                        <?= htmlspecialchars($unit->name) ?>
+                                                        <?= htmlspecialchars($unit->name) ?><?= isset($unit->active) && !$unit->active ? ' (Kapalı)' : '' ?>
                                                     </option>
                                                 <?php endforeach; ?>
                                             </select>
@@ -128,7 +128,7 @@ use App\Enums\UserTitle;
                                     <div class="col-md-4">
                                         <div class="mb-3">
                                             <label class="form-label" for="department_id">Bölüm</label>
-                                            <select class="form-select tom-select" id="department_id" name="department_id" data-selected="<?= (int)($user->department_id ?? 0) ?>">
+                                            <select class="form-select tom-select" id="department_id" name="department_id" data-include-inactive="1" data-selected="<?= (int)($user->department_id ?? 0) ?>">
                                                 <option value="0">İlk olarak Birim Seçiniz</option>
                                             </select>
                                         </div>

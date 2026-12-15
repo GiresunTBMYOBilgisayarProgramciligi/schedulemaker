@@ -28,7 +28,12 @@ class DepartmentController extends Controller
         if ($action === 'public') {
             $departments = (new DepartmentRepository())->findBy(['unit_id' => $unit_id, 'active' => true]);
         } else {
-            $departments = (new DepartmentRepository())->getAuthorized($action, ['unit_id' => $unit_id, 'active' => true]);
+            // Kullanıcı düzenleme formları kapalı kayıtları da ister (kadrosu kapalı birimde olan hocanın bilgisi kaybolmasın)
+            $filters = ['unit_id' => $unit_id];
+            if (empty($_GET['include_inactive'])) {
+                $filters['active'] = true;
+            }
+            $departments = (new DepartmentRepository())->getAuthorized($action, $filters);
         }
 
         $unitMaxSemester = getMaxSemesterNo(null, null, $unit_id);

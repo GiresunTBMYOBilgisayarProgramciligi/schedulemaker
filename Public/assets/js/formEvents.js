@@ -356,6 +356,19 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
 
+    /**
+     * Bölüm/program listesi isteğinin sorgu dizesi: data-action yetki eylemini,
+     * data-include-inactive kapalı kayıtların da listelenmesini belirler.
+     */
+    const listQuery = (select) => {
+        const params = new URLSearchParams();
+        if (select.dataset.action) params.set('action', select.dataset.action);
+        if (select.dataset.includeInactive) params.set('include_inactive', '1');
+        const query = params.toString();
+        return query ? `?${query}` : '';
+    };
+    const optionLabel = (item) => (item.active != null && !Number(item.active)) ? `${item.name} (Kapalı)` : item.name;
+
     if (unitSelect && departmentSelect) {
         unitSelect.addEventListener("change", function () {
             const unitId = this.value;
@@ -384,7 +397,7 @@ document.addEventListener("DOMContentLoaded", function () {
             if (!unitId || unitId === "0" || unitId === "") return;
 
             // AJAX isteği gönder
-            const actionParam = unitSelect.dataset.action ? `?action=${unitSelect.dataset.action}` : '';
+            const actionParam = listQuery(unitSelect);
             fetch(`/ajax/getDepartmentsList/${unitId}${actionParam}`, {
                 method: "POST",
                 headers: {
@@ -398,7 +411,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     departmentSelect.tomselect.clearOptions();
                     departmentSelect.tomselect.addOption({value: 0, text: "Bölüm Seçiniz"});
                     deptList.forEach(dept => {
-                        departmentSelect.tomselect.addOption({value: dept.id, text: dept.name});
+                        departmentSelect.tomselect.addOption({value: dept.id, text: optionLabel(dept)});
                     });
 
                     if (deptList.length === 1) {
@@ -412,7 +425,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     deptList.forEach(dept => {
                         const option = document.createElement("option");
                         option.value = dept.id;
-                        option.textContent = dept.name;
+                        option.textContent = optionLabel(dept);
                         if (deptList.length === 1) {
                             option.selected = true; // Tek seçenek varsa otomatik seç
                         }
@@ -475,7 +488,7 @@ document.addEventListener("DOMContentLoaded", function () {
             }
             
             // AJAX isteği gönder
-            const actionParam = departmentSelect.dataset.action ? `?action=${departmentSelect.dataset.action}` : '';
+            const actionParam = listQuery(departmentSelect);
             fetch(`/ajax/getProgramsList/${departmentId}${actionParam}`, {
                 method: "POST",
                 headers: {
@@ -491,8 +504,8 @@ document.addEventListener("DOMContentLoaded", function () {
                         programSelect.tomselect.addOption({value: 0, text: "Program Seçiniz"});
                         progList.forEach(program => {
                             programSelect.tomselect.addOption({
-                                value: program.id, 
-                                text: program.name,
+                                value: program.id,
+                                text: optionLabel(program),
                                 max_semester: program.max_semester
                             });
                         });
@@ -513,7 +526,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         progList.forEach(program => {
                             const option = document.createElement("option");
                             option.value = program.id;
-                            option.textContent = program.name;
+                            option.textContent = optionLabel(program);
                             if (program.max_semester) {
                                 option.dataset.maxSemester = program.max_semester;
                             }

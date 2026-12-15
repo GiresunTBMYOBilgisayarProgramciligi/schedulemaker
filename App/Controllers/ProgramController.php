@@ -28,7 +28,12 @@ class ProgramController extends Controller
         if ($action === 'public') {
             $programs = (new ProgramRepository())->findBy(['department_id' => $department_id, 'active' => true]);
         } else {
-            $programs = (new ProgramRepository())->getAuthorized($action, ['department_id' => $department_id, 'active' => true]);
+            // Kullanıcı düzenleme formları kapalı kayıtları da ister (kadrosu kapalı birimde olan hocanın bilgisi kaybolmasın)
+            $filters = ['department_id' => $department_id];
+            if (empty($_GET['include_inactive'])) {
+                $filters['active'] = true;
+            }
+            $programs = (new ProgramRepository())->getAuthorized($action, $filters);
         }
 
         foreach ($programs as $program) {

@@ -70,6 +70,7 @@ class UserController extends Controller
                 $requestData['title'] = $user->title;
                 $requestData['department_id'] = $user->department_id;
                 $requestData['program_id'] = $user->program_id;
+                $requestData['unit_id'] = $user->unit_id;
             }
 
             // 1. Doğrulama ve DTO oluşturma
