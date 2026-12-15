@@ -97,6 +97,25 @@ enum ExamType: string
     }
 
     /**
+     * Bugün sırada olan sınav türü; dönem tarihleri ayarlardan ('exam' grubu) okunur.
+     * Bitiş tarihi ayarı yoksa başlangıç tarihinden dönem süresi kadar sonrası kullanılır.
+     */
+    public static function current(?\DateTimeInterface $today = null): self
+    {
+        $endDates = [];
+        foreach (self::cases() as $type) {
+            $end = getSettingValue($type->endDateSettingKey(), 'exam');
+            if (empty($end) && ($start = getSettingValue($type->startDateSettingKey(), 'exam'))) {
+                $startDate = \DateTimeImmutable::createFromFormat('!Y-m-d', (string)$start);
+                $end = $startDate ? $startDate->modify('+' . ($type->durationDays() - 1) . ' days')->format('Y-m-d') : null;
+            }
+            $endDates[$type->value] = $end ?: null;
+        }
+
+        return self::forDate($today ?? new \DateTimeImmutable('today'), $endDates);
+    }
+
+    /**
      * Verilen tarihte sırada olan sınav türü: ara sınav dönemi bitene kadar ara sınav, bittikten sonra final,
      * final dönemi (iki hafta) bittikten sonra bütünleme.
      *

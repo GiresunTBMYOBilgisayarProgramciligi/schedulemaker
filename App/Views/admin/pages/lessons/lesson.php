@@ -482,7 +482,7 @@ $examLinkBadge = fn(ExamType $examType) => [
                         <label for="combine_exam_type" class="form-label">Sınav Türü</label>
                         <select class="form-select" name="exam_type" id="combine_exam_type" required>
                             <?php foreach (ExamType::cases() as $examType): ?>
-                                <option value="<?= $examType->value ?>" data-badge-class="<?= $examType->badgeClass() ?>"><?= $examType->label() ?></option>
+                                <option value="<?= $examType->value ?>" data-badge-class="<?= $examType->badgeClass() ?>" <?= ($currentExamType ?? null) === $examType ? 'selected' : '' ?>><?= $examType->label() ?></option>
                             <?php endforeach; ?>
                         </select>
                         <div class="form-text">

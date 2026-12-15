@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Changed
-- **Sınav programı düzenleme sayfasında sınav türü tarihe göre seçili gelir:** Ara sınav döneminin son gününe kadar ara sınav, sonrasında final, final döneminin (iki hafta) bitiminden sonra bütünleme seçili açılır. Tarihler ayarlardaki sınav dönemi başlangıç/bitiş tarihlerinden alınır; bitiş tarihi yoksa başlangıçtan dönem süresi kadar sonrası kullanılır (`ExamType::forDate`).
+- **Sınav türü seçimleri tarihe göre seçili gelir:** Sınav programı düzenleme sayfasında ve ders sayfasındaki Sınav Birleştir penceresinde ara sınav döneminin son gününe kadar ara sınav, sonrasında final, final döneminin (iki hafta) bitiminden sonra bütünleme seçili açılır. Tarihler ayarlardaki sınav dönemi başlangıç/bitiş tarihlerinden alınır; bitiş tarihi yoksa başlangıçtan dönem süresi kadar sonrası kullanılır (`ExamType::current`).
 - **Gözetmen seçim listesi yeniden düzenlendi:** Tercih edilen saat işareti (`**`) kaldırıldı; bu işaret gözetmenin unvanına ekleniyor ve seçilince sınav kaydındaki gözetmen adına (program kartı, Excel/takvim çıktıları, e-postalar) yazılıyordu, birden çok tercih parçasıyla örtüşen saatlerde de tekrarlanıyordu ("****").
   - Tercih edilen saat, o gün dersi/sınavı olma ve gözetmenlik sayısı tek şablonda, adın sağında hizalı küçük ikonlarla gösterilir (★ tercih, kitap: o gün dersi var, onay: o gün sınavı var, göz: gözetmenlik sayısı); pencerede kısa bir açıklama satırı vardır, ayrıntı satırın ipucunda yazar. Kayda yalnızca ad yazılır.
   - Sıralama tek puanla yapılır (`ObserverRanking`): sınav saatini tercih eden hoca her zaman en üstte; ardından o gün dersi (sonra sınavı) olanlar öne çıkar, görev yükü bu avantajı törpüler (en az görevliden her fazla görev puan düşürür, en fazla 6 görevlik), eşitlikte az görevli önde.
