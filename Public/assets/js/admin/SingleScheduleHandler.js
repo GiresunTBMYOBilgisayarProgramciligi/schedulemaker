@@ -297,6 +297,7 @@ class SingleScheduleHandler {
 
         const scheduleId = scheduleCard.dataset.scheduleId;
         const targetDayIndex = parseInt(dropZone.dataset.dayIndex);
+        const targetWeekIndex = parseInt(dropZone.closest('table')?.dataset?.weekIndex || 0);
         const targetStartTime = dropZone.dataset.startTime;
 
         // 2. Yeni konumları ve verileri hazırla (Bağıl ofsetleri koru)
@@ -309,6 +310,7 @@ class SingleScheduleHandler {
             newItems.push({
                 schedule_id: scheduleId,
                 day_index: targetDayIndex,
+                week_index: targetWeekIndex,
                 start_time: newItemStartTime,
                 end_time: this.addMinutes(newItemStartTime, duration),
                 status: originalData.status,
@@ -365,8 +367,10 @@ class SingleScheduleHandler {
         const scheduleCard = this.ScheduleCard.card;
         if (!scheduleCard) return [];
 
-        const table = scheduleCard.querySelector('table.schedule-table');
+        // Sınav programlarında her haftanın ayrı tablosu vardır: bırakılan hücrenin tablosu (haftası) esas alınır
+        const table = dropZone.closest('table.schedule-table') || scheduleCard.querySelector('table.schedule-table');
         if (!table) return [];
+        const weekIndex = parseInt(table.dataset.weekIndex || 0);
 
         const scheduleId = this.ScheduleCard.id;
         const startRowIndex = dropZone.closest('tr').rowIndex;
@@ -393,6 +397,7 @@ class SingleScheduleHandler {
                     currentItem = {
                         schedule_id: scheduleId,
                         day_index: parseInt(dropZone.dataset.dayIndex),
+                        week_index: weekIndex,
                         start_time: cell.dataset.startTime,
                         end_time: cell.dataset.endTime,
                         status: lessonData.status,
@@ -446,7 +451,8 @@ class SingleScheduleHandler {
             id: ds.scheduleItemId,
             schedule_id: this.ScheduleCard.id,
             day_index: parseInt(cell.dataset.dayIndex),
-            week_index: parseInt(this.ScheduleCard.table?.dataset?.weekIndex || 0),
+            // Kaydın bulunduğu haftanın tablosu (kartta o an görünen tablo değil)
+            week_index: parseInt(cell.closest('table')?.dataset?.weekIndex ?? this.ScheduleCard.table?.dataset?.weekIndex ?? 0),
             start_time: cell.dataset.startTime,
             end_time: cell.dataset.endTime,
             status: ds.status,

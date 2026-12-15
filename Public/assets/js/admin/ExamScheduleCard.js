@@ -1225,7 +1225,7 @@ class ExamScheduleCard extends ScheduleCard {
         data.append("semester", this.semester);
         data.append("academic_year", this.academic_year);
         data.append("type", this.type);
-        data.append("week_index", this.currentWeekIndex);
+        data.append("week_index", this.activeWeekIndex(false));
 
         let toast = new Toast();
         toast.prepareToast("Yükleniyor", "Program durumu kontrol ediliyor...");

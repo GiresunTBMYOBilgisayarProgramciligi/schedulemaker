@@ -311,7 +311,7 @@ class LessonScheduleCard extends ScheduleCard {
         data.append("semester", this.semester);
         data.append("academic_year", this.academic_year);
         data.append("type", this.type);
-        data.append("week_index", this.currentWeekIndex);
+        data.append("week_index", this.activeWeekIndex(false));
         data.append("owner_type", this.owner_type);
 
         let toast = new Toast();

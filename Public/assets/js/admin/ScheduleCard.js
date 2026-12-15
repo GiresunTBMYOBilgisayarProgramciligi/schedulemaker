@@ -751,6 +751,17 @@ class ScheduleCard {
         }
     }
 
+    /**
+     * İşlem yapılan haftanın indeksi: sürüklenen dersin bırakıldığı hücrenin tablosu, yoksa kartta görünen tablo.
+     * Sürükleme başında (hedef henüz yokken) useDropTarget=false ile yalnızca görünen tablo kullanılır.
+     * (Sınav programlarında her haftanın ayrı tablosu vardır; ders programında her zaman 0.)
+     */
+    activeWeekIndex(useDropTarget = true) {
+        const table = (useDropTarget && this.draggedLesson?.end_element?.closest?.('table')) || this.table;
+        const week = parseInt(table?.dataset?.weekIndex, 10);
+        return Number.isNaN(week) ? (this.currentWeekIndex || 0) : week;
+    }
+
     async fetchAvailableClassrooms(classroomSelect, hours) {
         const segments = this.generateScheduleItems(hours, null);
         let data = new FormData();
@@ -758,7 +769,7 @@ class ScheduleCard {
         data.append("items", JSON.stringify(segments));
         data.append("lesson_id", this.draggedLesson.lesson_id);
         data.append("day_index", this.draggedLesson.end_element.dataset.dayIndex);
-        data.append("week_index", this.currentWeekIndex);
+        data.append("week_index", this.activeWeekIndex());
         await this.fetchOptions("/ajax/getAvailableClassroomForSchedule", classroomSelect, data, "Bir Sınıf Seçin");
     }
 
@@ -768,7 +779,7 @@ class ScheduleCard {
         data.append("schedule_id", this.id);
         data.append("items", JSON.stringify(segments));
         data.append("day_index", this.draggedLesson.end_element.dataset.dayIndex);
-        data.append("week_index", this.currentWeekIndex);
+        data.append("week_index", this.activeWeekIndex());
         data.append("type", this.type);
         data.append("semester", this.semester);
         data.append("academic_year", this.academic_year);
