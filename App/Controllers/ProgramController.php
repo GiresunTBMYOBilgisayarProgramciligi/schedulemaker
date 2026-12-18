@@ -103,7 +103,7 @@ class ProgramController extends Controller
 
         Gate::authorize(PermissionType::DELETE->value, $program, "Program silme yetkiniz yok");
 
-        (new ProgramService())->deleteProgram($program);
+        (new ProgramService())->deleteProgram($program, filter_var($requestData['with_lessons'] ?? false, FILTER_VALIDATE_BOOLEAN));
 
         return [
             "status" => "success",

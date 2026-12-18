@@ -236,29 +236,48 @@ class ProgramService extends BaseService
     /**
      * Programı sistemden siler.
      *
+     * Programa bağlı ders varsa varsayılan olarak silme reddedilir. $withLessons verilirse dersler de
+     * LessonService::deleteLesson ile (birleşik sınavlardan pay ayrılarak, tüm program kayıtları temizlenerek)
+     * silinir; her ders için silme yetkisi ayrıca kontrol edilir. Ders ve program silme tek işlemde yapılır:
+     * herhangi bir adım başarısız olursa hiçbir şey silinmez.
+     *
      * @param Program $program Silinecek program nesnesi
+     * @param bool $withLessons Bağlı dersler de silinsin mi
      * @throws Exception
      */
-    public function deleteProgram(Program $program): void
+    public function deleteProgram(Program $program, bool $withLessons = false): void
     {
-        $this->logger->debug('Program siliniyor', $this->logContext(['id' => $program->id]));
+        $this->logger->debug('Program siliniyor', $this->logContext(['id' => $program->id, 'with_lessons' => $withLessons]));
 
+        /** @var Lesson[] $lessons */
         $lessons = (new Lesson())->get()->where(['program_id' => $program->id])->all();
-        if (!empty($lessons)) {
-            $lessonNames = array_map(fn($l) => $l->name, $lessons);
+        if (!empty($lessons) && !$withLessons) {
             throw new Exception(
-                "Bu programa bağlı dersler (" . implode(', ', $lessonNames) .
-                ") bulunmaktadır. Programı silmek için önce bu dersleri silmeli veya başka bir programa taşımalısınız."
+                "Bu programa bağlı " . self::summarizeLessonNames($lessons) . " bulunmaktadır. Programı silmek için önce " .
+                "bu dersleri silmeli, başka bir programa taşımalı ya da toplu silmede \"Bağlı dersleri de sil\" seçeneğini kullanmalısınız."
             );
         }
 
+        foreach ($lessons as $lesson) {
+            if (!Gate::check(PermissionType::DELETE->value, $lesson)) {
+                throw new Exception("Programa bağlı \"{$lesson->name}\" dersini silme yetkiniz yok.");
+            }
+        }
+
         try {
-            Database::transaction(function () use ($program) {
+            Database::transaction(function () use ($program, $lessons) {
+                $lessonService = new LessonService();
+                foreach ($lessons as $lesson) {
+                    $lessonService->deleteLesson($lesson);
+                }
                 (new ScheduleService())->wipeResourceSchedules('program', $program->id);
                 $program->delete();
             });
 
-            $this->logger->info('Program başarıyla silindi', $this->logContext(['id' => $program->id]));
+            $this->logger->info('Program başarıyla silindi', $this->logContext([
+                'id' => $program->id,
+                'deleted_lesson_count' => count($lessons),
+            ]));
         } catch (Exception $e) {
             $this->logger->error('Program silinirken hata oluştu', $this->logContext([
                 'id' => $program->id,
@@ -266,6 +285,22 @@ class ProgramService extends BaseService
             ]));
             throw new Exception("Program silinirken bir hata oluştu: " . $e->getMessage());
         }
+    }
+
+    /**
+     * Ders listesini okunur özete çevirir: "18 ders (İşyeri Uygulaması ×6, Staj ×6, İşyeri Eğitimi ×6)".
+     *
+     * @param Lesson[] $lessons
+     */
+    public static function summarizeLessonNames(array $lessons): string
+    {
+        $counts = array_count_values(array_map(fn($l) => (string) $l->name, $lessons));
+        arsort($counts);
+        $parts = [];
+        foreach ($counts as $name => $count) {
+            $parts[] = $count > 1 ? "{$name} ×{$count}" : $name;
+        }
+        return count($lessons) . ' ders (' . implode(', ', $parts) . ')';
     }
 
     /**
@@ -295,7 +330,7 @@ class ProgramService extends BaseService
                     continue;
                 }
 
-                $this->deleteProgram($program);
+                $this->deleteProgram($program, $dto->option('with_lessons'));
                 $success[] = $id;
             } catch (Exception $e) {
                 $failed[$id] = $e->getMessage();

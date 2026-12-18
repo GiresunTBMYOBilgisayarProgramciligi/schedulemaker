@@ -10,6 +10,9 @@
  *       deleteUrl: '/ajax/bulkDeletePrograms',
  *       updateUrl: '/ajax/bulkUpdatePrograms',
  *       deleteConfirmMessage: 'Seçili programlar silinecek...',
+ *       deleteOptions: [
+ *           { name: 'with_lessons', label: 'Bağlı dersleri de sil', help: '...' }
+ *       ],
  *       editableFields: [
  *           { name: 'active', label: 'Durum', type: 'switch' },
  *           { name: 'department_id', label: 'Bölüm', type: 'select', options: [...] }
@@ -32,6 +35,7 @@ const BulkActions = (() => {
             deleteUrl: '',
             updateUrl: '',
             deleteConfirmMessage: 'Seçili kayıtları silmek istediğinize emin misiniz? Bu işlem geri alınamaz.',
+            deleteOptions: [],
             editableFields: [],
         }, options);
 
@@ -185,10 +189,17 @@ const BulkActions = (() => {
     function handleBulkDelete() {
         if (selectedIds.size === 0) return;
 
+        const optionsHtml = config.deleteOptions.map(opt => `
+            <div class="form-check mt-3 text-start">
+                <input class="form-check-input" type="checkbox" id="bulkDeleteOption_${opt.name}" data-option="${opt.name}">
+                <label class="form-check-label" for="bulkDeleteOption_${opt.name}">${opt.label}</label>
+                ${opt.help ? `<div class="form-text">${opt.help}</div>` : ''}
+            </div>`).join('');
+
         const confirmModal = new Modal();
         confirmModal.prepareModal(
             'Toplu Silme Onayı',
-            `<p>${config.deleteConfirmMessage}</p><p class="mb-0"><strong>${selectedIds.size}</strong> adet kayıt silinecek.</p>`,
+            `<p>${config.deleteConfirmMessage}</p><p class="mb-0"><strong>${selectedIds.size}</strong> adet kayıt silinecek.</p>${optionsHtml}`,
             true,
             true
         );
@@ -198,8 +209,12 @@ const BulkActions = (() => {
         confirmModal.showModal();
 
         confirmModal.confirmButton.addEventListener('click', () => {
+            const deleteOptions = {};
+            confirmModal.body.querySelectorAll('input[data-option]').forEach(input => {
+                deleteOptions[input.dataset.option] = input.checked;
+            });
             confirmModal.closeModal();
-            executeBulkAction(config.deleteUrl, { ids: Array.from(selectedIds) });
+            executeBulkAction(config.deleteUrl, { ids: Array.from(selectedIds), options: deleteOptions });
         });
     }
 

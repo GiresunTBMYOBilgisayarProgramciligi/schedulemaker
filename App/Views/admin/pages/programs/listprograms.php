@@ -134,7 +134,12 @@ document.addEventListener('DOMContentLoaded', function() {
         entity: 'program',
         deleteUrl: '/ajax/bulkDeletePrograms',
         updateUrl: '/ajax/bulkUpdatePrograms',
-        deleteConfirmMessage: 'Seçili programları silmek istediğinize emin misiniz? Bu programlara ait tüm dersler de silinecektir.',
+        deleteConfirmMessage: 'Seçili programları silmek istediğinize emin misiniz? Bu işlem geri alınamaz.',
+        deleteOptions: [{
+            name: 'with_lessons',
+            label: 'Bağlı dersleri de sil',
+            help: 'İşaretlenmezse dersi olan programlar silinmez. İşaretlenirse programın dersleri ve bu derslerin tüm dönemlerdeki ders/sınav programı kayıtları da kalıcı olarak silinir.'
+        }],
         editableFields: [
             { name: 'active', label: 'Aktiflik Durumu', type: 'switch' },
             { name: 'department_id', label: 'Bölüm', type: 'select', options: <?= json_encode($deptOptions ?? []) ?> }

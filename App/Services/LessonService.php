@@ -26,6 +26,7 @@ use function App\Helpers\getSettingValue;
 use function App\Helpers\getSemesterNumbers;
 use App\Repositories\UserAffiliationRepository;
 use App\Repositories\LessonRepository;
+use App\Repositories\ScheduleItemRepository;
 use App\Repositories\ProgramRepository;
 use App\Repositories\LessonAssignmentRepository;
 use App\Repositories\LessonCombinationRepository;
@@ -292,6 +293,7 @@ class LessonService extends BaseService
 
             // 5. Kalan schedule kayıtlarını temizle ve kaynağı sil
             $this->scheduleService->wipeResourceSchedules('lesson', $source->id);
+            (new ScheduleItemRepository())->purgeLessonReferences([(int) $source->id]);
             $affiliationRepo = new UserAffiliationRepository();
             $sourceLecturerIds = $affiliationRepo->lecturerIdsOfLesson((int) $source->id);
             $source->delete();
@@ -335,6 +337,9 @@ class LessonService extends BaseService
 
                 // 2. Derse ait kalan tüm schedule (program) kayıtlarını temizle
                 $this->scheduleService->wipeResourceSchedules('lesson', $lesson->id);
+                // 2b. Kardeş aramasıyla bulunamayan kayıtlardan da dersin payı çıkarılır (ders başka programa/yarıyıla
+                //     taşınmışsa eski programdaki kaydı, staj düzenlemesi öncesinden kalan program kayıtları)
+                (new ScheduleItemRepository())->purgeLessonReferences([(int) $lesson->id]);
 
                 // 3. Dersi sil; atamalar CASCADE ile silindiğinden hocaların bağlantıları yeniden hesaplanır
                 $affiliationRepo = new UserAffiliationRepository();
