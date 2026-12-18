@@ -78,6 +78,10 @@ class ExamPrimaryItemTest extends BaseTestCase
         $this->assertSame($this->programItemId, $result['item']['id']);
         $this->assertSame($this->programScheduleId, $result['item']['schedule_id']);
         $this->assertSame(1, $result['item']['week_index']);
+        // Kayıt silinecek öğe olarak geri gönderilir; doğrulamanın beklediği HH:MM biçiminde dönmeli
+        $this->assertSame('10:00', $result['item']['start_time']);
+        $this->assertSame('11:00', $result['item']['end_time']);
+        (new \App\Validators\ScheduleItemValidator())->validate($result['item']);
         $this->assertSame('D1', $result['item']['detail']['assignments'][0]['classroom_name']);
         $this->assertNull($result['item']['data'][0]['lecturer_id']);
     }

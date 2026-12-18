@@ -631,8 +631,9 @@ class ScheduleController extends Controller
                 'schedule_id' => (int) $primary->schedule_id,
                 'day_index'   => (int) $primary->day_index,
                 'week_index'  => (int) $primary->week_index,
-                'start_time'  => $primary->start_time,
-                'end_time'    => $primary->end_time,
+                // İstemci bu kaydı silinecek öğe olarak geri gönderir; doğrulama HH:MM bekler (DB'de HH:MM:SS)
+                'start_time'  => substr((string) $primary->start_time, 0, 5),
+                'end_time'    => substr((string) $primary->end_time, 0, 5),
                 'status'      => $primary->status,
                 'data'        => $primary->data,
                 'detail'      => $primary->detail,
