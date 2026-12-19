@@ -15,7 +15,7 @@
 .exam-duty .duty-chart,
 .exam-duty .duty-table {
     overflow-y: auto;
-    max-height: 440px;
+    
 }
 
 .exam-duty .duty-row {
