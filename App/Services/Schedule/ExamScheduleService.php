@@ -414,6 +414,7 @@ class ExamScheduleService extends ScheduleService
                 // ── 3. Program ve Ders Kayıtları (süzülmüş veri) ─────────────────
                 $itemGroupedIds = [];
                 $primaryProgramItemId = null;
+                $firstProgramItemId = null;
 
                 foreach ($uniqueProgramOwners as $owner) {
                     $scheduleFilters = [
@@ -453,10 +454,16 @@ class ExamScheduleService extends ScheduleService
 
                     $itemGroupedIds[$owner['type']][] = $newItem->id;
 
-                    if ($relSchedule->id === $targetSchedule->id) {
+                    if ((int) $relSchedule->id === (int) $targetSchedule->id) {
                         $primaryProgramItemId = $newItem->id;
+                    } elseif ($owner['type'] === 'program') {
+                        $firstProgramItemId ??= $newItem->id;
                     }
                 }
+
+                // Sınav ders/hoca/derslik takviminden eklendiyse hedef bir program takvimi değildir;
+                // gözetmen/derslik kayıtları yine de asıl sınav kaydına (program öğesine) bağlanmalı.
+                $primaryProgramItemId ??= $firstProgramItemId;
 
                 // ── 4. Gözetmen ve Derslik Kayıtları (tam veri + referans) ───────
                 $assignments = $dto->detail['assignments'] ?? [];
@@ -1011,6 +1018,65 @@ class ExamScheduleService extends ScheduleService
         }
 
         return $siblings ?: [$baseItem];
+    }
+
+    /**
+     * Gözetmen/derslik atama kaydının bağlı olduğu asıl sınav kaydını (program öğesi) bulur.
+     *
+     * Önce detail.program_item_id kullanılır. Bu referans boşsa (sınavın program dışı bir
+     * takvimden eklendiği eski kayıtlar) ya da silinmiş bir kaydı gösteriyorsa, aynı dönem/sınav
+     * türü ve aynı zaman dilimindeki, sınavın bağlı derslerinden birine ait program öğesi aranır.
+     * Atama kaydı değilse kaydın kendisi döner.
+     */
+    public function findPrimaryExamItem(ScheduleItem $item): ?ScheduleItem
+    {
+        $detail = is_string($item->detail) ? (json_decode($item->detail, true) ?: []) : ($item->detail ?: []);
+        if (($detail['reference_type'] ?? null) !== 'exam_assignment') {
+            return $item;
+        }
+
+        $refId = (int) ($detail['program_item_id'] ?? 0);
+        if ($refId && ($primary = (new ScheduleItem())->find($refId))) {
+            return $primary;
+        }
+
+        $schedule = (new Schedule())->find($item->schedule_id);
+        $lessonId = $item->data[0]['lesson_id'] ?? null;
+        $lesson = $lessonId ? (new Lesson())->find($lessonId) : null;
+        if (!$schedule || !$lesson || !ExamType::isExamType($schedule->type)) {
+            return null;
+        }
+        $lessonIds = array_map('intval', $lesson->getExamAllLinkedLessonIds($schedule->type, $schedule->semester, $schedule->academic_year));
+        $lessonIds[] = (int) $lesson->id;
+
+        $candidates = (new ScheduleItem())->get()->where([
+            'day_index' => $item->day_index,
+            'week_index' => $item->week_index,
+            'start_time' => $item->start_time,
+            'end_time' => $item->end_time,
+        ])->all();
+
+        $lessonMatch = null;
+        foreach ($candidates as $candidate) {
+            if (!in_array((int) ($candidate->data[0]['lesson_id'] ?? 0), $lessonIds, true)) {
+                continue;
+            }
+            $candidateSchedule = (new Schedule())->find($candidate->schedule_id);
+            if (!$candidateSchedule
+                || $candidateSchedule->type !== $schedule->type
+                || $candidateSchedule->semester !== $schedule->semester
+                || $candidateSchedule->academic_year !== $schedule->academic_year) {
+                continue;
+            }
+            if ($candidateSchedule->owner_type === 'program') {
+                return $candidate;
+            }
+            if ($candidateSchedule->owner_type === 'lesson') {
+                $lessonMatch ??= $candidate;
+            }
+        }
+
+        return $lessonMatch;
     }
 
     // ─────────────────────────────────────────────────────────────────────────

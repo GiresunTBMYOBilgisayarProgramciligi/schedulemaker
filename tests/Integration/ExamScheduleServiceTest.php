@@ -238,6 +238,61 @@ class ExamScheduleServiceTest extends BaseTestCase
         $this->assertEmpty($remainingSecondObs);
     }
 
+    /** Sınavı kaydeder; gözetmenin takviminde oluşan atama öğesini ve program öğesini döner. */
+    private function saveExamWithObserver(int $targetScheduleId, int $day): array
+    {
+        $dto = ScheduleItemDTO::fromArray([
+            'schedule_id' => $targetScheduleId,
+            'day_index' => $day, 'week_index' => 0,
+            'start_time' => '09:00:00', 'end_time' => '10:00:00', 'status' => 'single',
+            'data' => [['lesson_id' => $this->lessonId]],
+            'detail' => ['assignments' => [[
+                'classroom_id' => $this->classroomId,
+                'observers' => [['id' => $this->lecturerId, 'name' => 'Exam Lecturer']],
+            ]]],
+        ]);
+        $this->service->saveExamScheduleItems([$dto]);
+
+        $programItem = (new ScheduleItem())->get()->where(['schedule_id' => $this->programScheduleId, 'day_index' => $day])->first();
+        $observerSchedule = (new ScheduleRepository())->findByOwnerAndPeriod(OwnerType::USER->value, $this->lecturerId, '2025 - 2026', 'Güz', 'final-exam');
+        $assignment = (new ScheduleItem())->get()->where(['schedule_id' => $observerSchedule->id, 'day_index' => $day])->first();
+        $this->assertNotNull($programItem);
+        $this->assertNotNull($assignment);
+        return [$programItem, $assignment];
+    }
+
+    /**
+     * Sınav program takvimi dışında (hoca/derslik takviminden) eklendiğinde de gözetmenlik kaydı
+     * asıl sınav kaydına bağlanmalı; aksi halde görev hoca sayfasında düzenlenemiyordu.
+     */
+    public function testExamSavedFromLecturerScheduleLinksAssignmentToProgramItem(): void
+    {
+        $lecturerScheduleId = $this->insert('schedules', [
+            'type' => 'final-exam', 'owner_type' => OwnerType::USER->value, 'owner_id' => $this->lecturerId,
+            'semester' => 'Güz', 'academic_year' => '2025 - 2026', 'is_published' => 0,
+        ]);
+
+        [$programItem, $assignment] = $this->saveExamWithObserver($lecturerScheduleId, 4);
+
+        $this->assertSame((int) $programItem->id, (int) $assignment->detail['program_item_id']);
+        $this->assertSame((int) $programItem->id, (int) $this->service->findPrimaryExamItem($assignment)->id);
+    }
+
+    /** Referansı boş ya da silinmiş kayda işaret eden eski atama kayıtları zaman dilimi ve dersten bulunur. */
+    public function testFindPrimaryExamItemFallsBackForMissingOrStaleReference(): void
+    {
+        [$programItem, $assignment] = $this->saveExamWithObserver($this->programScheduleId, 5);
+
+        foreach ([null, 999999999] as $ref) {
+            $detail = $assignment->detail;
+            $detail['program_item_id'] = $ref;
+            $this->getDb()->prepare("UPDATE schedule_items SET detail = ? WHERE id = ?")->execute([serialize($detail), $assignment->id]);
+            $reloaded = (new ScheduleItem())->find($assignment->id);
+
+            $this->assertSame((int) $programItem->id, (int) $this->service->findPrimaryExamItem($reloaded)->id);
+        }
+    }
+
     private function makeExamDto(int $lessonId, int $day, string $start, string $end, ?int $id = null, ?int $scheduleId = null): ScheduleItemDTO
     {
         return ScheduleItemDTO::fromArray([

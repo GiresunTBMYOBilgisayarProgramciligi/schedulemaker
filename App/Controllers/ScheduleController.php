@@ -609,13 +609,9 @@ class ScheduleController extends Controller
             throw new Exception("Sınav kaydı bulunamadı.");
         }
 
-        $detail = is_string($item->detail) ? (json_decode($item->detail, true) ?: []) : ($item->detail ?: []);
-        $primaryId = ($detail['reference_type'] ?? null) === 'exam_assignment'
-            ? (int) ($detail['program_item_id'] ?? 0)
-            : (int) $item->id;
-        $primary = $primaryId === (int) $item->id ? $item : (new ScheduleItem())->find($primaryId);
+        $primary = (new ExamScheduleService())->findPrimaryExamItem($item);
         if (!$primary) {
-            throw new Exception("Bu görevin bağlı olduğu asıl sınav kaydı bulunamadı.");
+            throw new Exception("Bu görevin bağlı olduğu asıl sınav kaydı bulunamadı. Sınav programdan silinmiş olabilir; görevi silip sınavı yeniden atayın.");
         }
 
         $schedule = (new ScheduleRepository())->find($primary->schedule_id);
