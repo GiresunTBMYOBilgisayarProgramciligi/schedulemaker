@@ -1298,6 +1298,9 @@ class ExamScheduleCard extends ScheduleCard {
         if (prevBtn) prevBtn.disabled = (weekIndex === 0);
         if (nextBtn) nextBtn.disabled = (weekIndex === this.weekCount - 1);
 
+        // Mobil gün görünümündeki tarih etiketi görünen haftaya göre güncellenir (scheduleView.js)
+        this.card.dispatchEvent(new CustomEvent('scheduleWeekChanged', { detail: { weekIndex } }));
+
         window.dispatchEvent(new Event('scroll'));
     }
 

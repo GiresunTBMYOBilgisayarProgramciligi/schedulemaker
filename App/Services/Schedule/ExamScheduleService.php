@@ -8,6 +8,7 @@ use App\Helpers\TimeHelper;
 use App\DTOs\DeleteScheduleResult;
 use App\Enums\ExamType;
 use App\Enums\OwnerType;
+use App\Enums\ScheduleItemStatus;
 use App\Models\Lesson;
 use App\Models\LessonCombination;
 use App\Repositories\LessonAssignmentRepository;
@@ -554,6 +555,8 @@ class ExamScheduleService extends ScheduleService
                             ]
                         ];
 
+                        $displaced = $this->displacePreferredSlot((int) $relSchedule->id, $dayIndex, $weekIndex, $startTime, $endTime);
+
                         $newItem = new ScheduleItem();
                         $newItem->schedule_id = $relSchedule->id;
                         $newItem->day_index = $dayIndex;
@@ -565,7 +568,7 @@ class ExamScheduleService extends ScheduleService
                         $newItem->detail = [
                             'program_item_id' => $primaryProgramItemId,
                             'reference_type' => 'exam_assignment',
-                        ];
+                        ] + ($displaced ? ['displaced_preferred' => $displaced] : []);
                         $newItem->create();
 
                         $itemGroupedIds['user'][] = $newItem->id;
@@ -584,6 +587,43 @@ class ExamScheduleService extends ScheduleService
             $this->logSaveSuccess(array_map(fn($d) => $d->toArray(), $dtos));
             return $createdIds;
         });
+    }
+
+    /**
+     * Gözetmenin takviminde sınavla birebir aynı saatteki "tercih edilen" kaydını kaldırır.
+     * schedule_items aynı gün/hafta/saatte tek kayda izin verdiğinden görev, tercihin yerine yazılır; tercih
+     * görev kaydının detail.displaced_preferred alanında saklanır ve sınav silinince geri yüklenir.
+     * Yalnızca kısmen örtüşen tercihler görevle birlikte durabildiği için olduğu gibi kalır.
+     *
+     * @return array<int, array{start: string, end: string}> Kaldırılan tercih aralığı; yoksa boş dizi
+     */
+    private function displacePreferredSlot(int $scheduleId, int $dayIndex, int $weekIndex, string $startTime, string $endTime): array
+    {
+        $preferred = (new ScheduleItem())->get()->where([
+            'schedule_id' => $scheduleId,
+            'day_index' => $dayIndex,
+            'week_index' => $weekIndex,
+            'start_time' => $startTime,
+            'end_time' => $endTime,
+            'status' => ScheduleItemStatus::PREFERRED->value,
+        ])->first();
+        if (!$preferred) {
+            return [];
+        }
+        $preferred->delete();
+
+        return [['start' => substr($startTime, 0, 5), 'end' => substr($endTime, 0, 5)]];
+    }
+
+    /**
+     * Silinen gözetmenlik kaydının yerini aldığı tercihi geri yükler (bkz. displacePreferredSlot).
+     */
+    private function restorePreferredSlot(ScheduleItem $deletedItem): void
+    {
+        $this->restoreDisplacedPreferred($deletedItem, [[
+            'start' => $deletedItem->start_time,
+            'end' => $deletedItem->end_time,
+        ]]);
     }
 
     /**
@@ -653,6 +693,7 @@ class ExamScheduleService extends ScheduleService
                                 $affectedScheduleIds[] = (int) $sibling->schedule_id;
                             }
                             $sibling->delete();
+                            $this->restorePreferredSlot($sibling);
                             $deletedIds[] = $siblingId;
                             $processedSiblingIds[] = $siblingId;
                         }
@@ -855,6 +896,7 @@ class ExamScheduleService extends ScheduleService
                 $item->update();
             } else {
                 $item->delete();
+                $this->restorePreferredSlot($item);
             }
             $affected[] = (int) $schedule->id;
         }

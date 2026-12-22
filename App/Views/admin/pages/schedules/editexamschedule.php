@@ -83,7 +83,7 @@ use function App\Helpers\getSettingValue;
                                         </option>
                                     </select>
                                     <span class="input-group-text"> - </span>
-                                    <?php /* Bugünün tarihine göre sıradaki sınav türü seçili gelir (AdminPageController::currentExamType) */ ?>
+                                    <?php /* Bugünün tarihine göre sıradaki sınav türü seçili gelir (ExamType::current) */ ?>
                                     <?php $selectedExamType = $selected_exam_type ?? ExamType::MIDTERM; ?>
                                     <select class="form-select" id="schedule_type" name="schedule_type">
                                         <?php foreach ([[ExamType::MIDTERM, 'Ara Sınav'], [ExamType::FINAL, 'Final'], [ExamType::MAKEUP, 'Bütünleme']] as [$examTypeOption, $examTypeLabel]): ?>

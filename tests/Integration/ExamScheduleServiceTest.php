@@ -278,6 +278,82 @@ class ExamScheduleServiceTest extends BaseTestCase
         $this->assertSame((int) $programItem->id, (int) $this->service->findPrimaryExamItem($assignment)->id);
     }
 
+    /** Gözetmenin final takvimindeki öğeler: "başlangıç-bitiş durum" */
+    private function observerSlots(int $scheduleId, int $day): array
+    {
+        $stmt = $this->getDb()->prepare(
+            "SELECT CONCAT(LEFT(start_time, 5), '-', LEFT(end_time, 5), ' ', status) FROM schedule_items
+              WHERE schedule_id = ? AND day_index = ? ORDER BY start_time, end_time"
+        );
+        $stmt->execute([$scheduleId, $day]);
+        return $stmt->fetchAll(\PDO::FETCH_COLUMN);
+    }
+
+    private function insertObserverPreference(int $day, string $start, string $end): int
+    {
+        $scheduleId = $this->insert('schedules', [
+            'type' => 'final-exam', 'owner_type' => OwnerType::USER->value, 'owner_id' => $this->lecturerId,
+            'semester' => 'Güz', 'academic_year' => '2025 - 2026', 'is_published' => 0,
+        ]);
+        $this->insert('schedule_items', [
+            'schedule_id' => $scheduleId, 'day_index' => $day, 'week_index' => 0,
+            'start_time' => $start, 'end_time' => $end, 'status' => 'preferred',
+        ]);
+        return $scheduleId;
+    }
+
+    /**
+     * Gözetmenin tercih ettiği saat sınavla birebir aynıysa sınav kaydedilebilmeli (önceden "Duplicate entry"
+     * hatasıyla reddediliyordu); görev tercihin yerini alır, sınav silinince tercih geri gelir.
+     */
+    public function testObserverPreferenceOnExactExamSlotIsReplacedAndRestored(): void
+    {
+        $scheduleId = $this->insertObserverPreference(4, '09:00:00', '10:00:00');
+
+        [$programItem] = $this->saveExamWithObserver($this->programScheduleId, 4);
+        $this->assertSame(['09:00-10:00 single'], $this->observerSlots($scheduleId, 4));
+
+        $result = $this->service->deleteScheduleItems([ScheduleItemDTO::fromArray($programItem->getArray())]);
+        $this->assertTrue($result->success);
+        $this->assertSame(['09:00-10:00 preferred'], $this->observerSlots($scheduleId, 4));
+    }
+
+    /** Sınav düzenlenince (sil + kaydet) tercih kaybolmamalı ve çift kayıt oluşmamalı. */
+    public function testObserverPreferenceSurvivesExamEdit(): void
+    {
+        $scheduleId = $this->insertObserverPreference(4, '09:00:00', '10:00:00');
+        [$programItem] = $this->saveExamWithObserver($this->programScheduleId, 4);
+
+        // Aynı saatte yeniden kaydet, ardından başka saate taşı
+        $dto = fn(string $start, string $end) => ScheduleItemDTO::fromArray([
+            'schedule_id' => $this->programScheduleId, 'day_index' => 4, 'week_index' => 0,
+            'start_time' => $start, 'end_time' => $end, 'status' => 'single',
+            'data' => [['lesson_id' => $this->lessonId]],
+            'detail' => ['assignments' => [[
+                'classroom_id' => $this->classroomId,
+                'observers' => [['id' => $this->lecturerId, 'name' => 'Exam Lecturer']],
+            ]]],
+        ]);
+        $this->service->moveExamScheduleItems([$dto('09:00', '10:00')], [ScheduleItemDTO::fromArray($programItem->getArray())]);
+        $this->assertSame(['09:00-10:00 single'], $this->observerSlots($scheduleId, 4));
+
+        $programItem = (new ScheduleItem())->get()->where(['schedule_id' => $this->programScheduleId, 'day_index' => 4])->first();
+        $this->service->moveExamScheduleItems([$dto('13:00', '14:00')], [ScheduleItemDTO::fromArray($programItem->getArray())]);
+        $this->assertSame(['09:00-10:00 preferred', '13:00-14:00 single'], $this->observerSlots($scheduleId, 4));
+    }
+
+    /** Sınavla yalnızca kısmen örtüşen tercih olduğu gibi kalır; silmede de çoğalmaz. */
+    public function testObserverPreferencePartiallyOverlappingExamIsKept(): void
+    {
+        $scheduleId = $this->insertObserverPreference(4, '09:00:00', '12:00:00');
+
+        [$programItem] = $this->saveExamWithObserver($this->programScheduleId, 4);
+        $this->assertSame(['09:00-10:00 single', '09:00-12:00 preferred'], $this->observerSlots($scheduleId, 4));
+
+        $this->service->deleteScheduleItems([ScheduleItemDTO::fromArray($programItem->getArray())]);
+        $this->assertSame(['09:00-12:00 preferred'], $this->observerSlots($scheduleId, 4));
+    }
+
     /** Referansı boş ya da silinmiş kayda işaret eden eski atama kayıtları zaman dilimi ve dersten bulunur. */
     public function testFindPrimaryExamItemFallsBackForMissingOrStaleReference(): void
     {

@@ -241,9 +241,10 @@
             });
 
             // Sınav haftası değiştiğinde tarih etiketini güncelle
+            // (kart yenilenince eski içeriğe bağlı dinleyici mql dinleyicisiyle birlikte kaldırılır)
             card.addEventListener('scheduleWeekChanged', () => {
                 updateView(activeDayIndex);
-            });
+            }, { signal: mqlController.signal });
 
             // Dokunmatik kaydırma (touch swipe) desteği
             let touchStartX = 0;

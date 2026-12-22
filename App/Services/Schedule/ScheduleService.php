@@ -875,7 +875,7 @@ class ScheduleService extends BaseService
      * @param array        $deleteIntervals Silme aralıkları [['start'=>'HH:MM','end'=>'HH:MM'],...]
      * @return ScheduleItem[] Geri oluşturulan preferred item'ların listesi
      */
-    private function restoreDisplacedPreferred(ScheduleItem $item, array $deleteIntervals): array
+    protected function restoreDisplacedPreferred(ScheduleItem $item, array $deleteIntervals): array
     {
         $displacedList = $item->detail['displaced_preferred'] ?? [];
 
