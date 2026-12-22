@@ -169,4 +169,34 @@ class TimeHelper
 
         return ['start' => $overlapStart, 'end' => $overlapEnd];
     }
+
+    /**
+     * Bir aralıktan dolu aralıkları çıkarır ve geriye kalan boş parçaları döner.
+     *
+     * @param array{start: string, end: string} $interval
+     * @param array<int, array{start: string, end: string}> $occupied
+     * @return array<int, array{start: string, end: string}> HH:MM biçiminde, başlangıca göre sıralı
+     */
+    public static function subtractIntervals(array $interval, array $occupied): array
+    {
+        $free = [['start' => substr($interval['start'], 0, 5), 'end' => substr($interval['end'], 0, 5)]];
+        foreach ($occupied as $busy) {
+            $next = [];
+            foreach ($free as $part) {
+                $overlap = self::getOverlapInterval($part['start'], $part['end'], $busy['start'], $busy['end']);
+                if ($overlap === null) {
+                    $next[] = $part;
+                    continue;
+                }
+                if ($part['start'] < $overlap['start']) {
+                    $next[] = ['start' => $part['start'], 'end' => $overlap['start']];
+                }
+                if ($overlap['end'] < $part['end']) {
+                    $next[] = ['start' => $overlap['end'], 'end' => $part['end']];
+                }
+            }
+            $free = $next;
+        }
+        return $free;
+    }
 }

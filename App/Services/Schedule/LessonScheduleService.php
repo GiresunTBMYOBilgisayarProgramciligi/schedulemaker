@@ -853,12 +853,20 @@ class LessonScheduleService extends ScheduleService
 
                 $newItem->data = $seg['data'];
                 $segDetail = is_array($item->detail) ? $item->detail : [];
+                // Kalan parça yalnızca kendi saatine düşen tercih bilgisini taşır
+                $segDisplaced = $this->displacedPreferredWithin($segDetail['displaced_preferred'] ?? [], $seg['start'], $seg['end']);
                 unset($segDetail['displaced_preferred']);
+                if ($segDisplaced) {
+                    $segDetail['displaced_preferred'] = $segDisplaced;
+                }
                 $newItem->detail = !empty($segDetail) ? $segDetail : null;
                 $newItem->create();
                 $createdItems[] = $newItem;
             }
         }
+
+        // 6. Bu dersin yerini aldığı tercihleri, boşalan saatlere geri yükle (kalan parçalar oluşturulduktan sonra)
+        $createdItems = array_merge($createdItems, $this->restoreDisplacedPreferred($item, $deleteIntervals));
 
         return [
             'deleted' => $deleteOriginal,

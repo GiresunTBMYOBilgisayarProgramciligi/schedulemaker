@@ -450,7 +450,8 @@ class ExamScheduleService extends ScheduleService
                     $newItem->end_time = $endTime;
                     $newItem->status = 'single';
                     $newItem->data = $filteredData;
-                    $newItem->detail = $dto->detail;
+                    // Tercih bilgisi yalnızca gözetmen kaydına aittir; istemciden gelen eski değer taşınmaz
+                    $newItem->detail = $dto->detail ? array_diff_key($dto->detail, ['displaced_preferred' => true]) : $dto->detail;
                     $newItem->create();
 
                     $itemGroupedIds[$owner['type']][] = $newItem->id;

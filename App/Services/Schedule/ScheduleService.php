@@ -199,6 +199,7 @@ class ScheduleService extends BaseService
                 if ($itemSlots <= $slotsToRemove) {
                     // Tüm item'ı sil
                     $item->delete();
+                    $this->restoreDisplacedPreferred($item, [['start' => $item->start_time, 'end' => $item->end_time]]);
                     $totalDeleted++;
                     $slotsToRemove -= $itemSlots;
 
@@ -212,8 +213,10 @@ class ScheduleService extends BaseService
                     $newSlots = $itemSlots - $slotsToRemove;
                     $newEndTime = TimeHelper::calculateEndTimeBySlots($item->start_time, $newSlots, $slotSize, $scheduleType === 'lesson' ? 'lesson' : 'exam');
 
+                    $oldEndTime = $item->end_time;
                     $item->end_time = $newEndTime;
                     $item->update();
+                    $this->restoreDisplacedPreferred($item, [['start' => $newEndTime, 'end' => $oldEndTime]]);
                     $totalShortened++;
                     $this->logger->debug("Shortened excess child lesson item", $this->logContext([
                         'item_id' => $item->id,
@@ -871,6 +874,10 @@ class ScheduleService extends BaseService
      * yalnızca gerçekten silinen zaman dilimine denk gelen preferred parçaları
      * geri yüklenmelidir.
      *
+     * **Dolu saatler:** Aynı gün takvimde duran kayıtların (kısmi silmede kalan parça, gruptaki diğer ders,
+     * başka bir tercih) kapladığı saatlere geri yükleme yapılmaz; bu yüzden kalan parçalar oluşturulduktan
+     * SONRA çağrılmalıdır.
+     *
      * @param ScheduleItem $item           Silinen/parçalanan item
      * @param array        $deleteIntervals Silme aralıkları [['start'=>'HH:MM','end'=>'HH:MM'],...]
      * @return ScheduleItem[] Geri oluşturulan preferred item'ların listesi
@@ -884,6 +891,15 @@ class ScheduleService extends BaseService
         }
 
         $restored = [];
+        $break = (int) getSettingValue('break', 'lesson', 10);
+        $occupied = array_map(
+            fn(ScheduleItem $existing) => ['start' => $existing->getShortStartTime(), 'end' => $existing->getShortEndTime()],
+            (new ScheduleItem())->get()->where([
+                'schedule_id' => $item->schedule_id,
+                'day_index'   => $item->day_index,
+                'week_index'  => $item->week_index,
+            ])->all()
+        );
 
         foreach ($displacedList as $dp) {
             $dpStart = $dp['start'] ?? null;
@@ -907,27 +923,35 @@ class ScheduleService extends BaseService
                     continue; // Bu silme aralığıyla kesişim yok
                 }
 
-                // Preferred item'ı geri oluştur
-                $preferredItem = new ScheduleItem();
-                $preferredItem->schedule_id = $item->schedule_id;
-                $preferredItem->day_index   = $item->day_index;
-                $preferredItem->week_index  = $item->week_index;
-                $preferredItem->start_time  = $restoreInterval['start'];
-                $preferredItem->end_time    = $restoreInterval['end'];
-                $preferredItem->status      = ScheduleItemStatus::PREFERRED->value;
-                $preferredItem->data        = null;
-                $preferredItem->detail      = null;
-                $preferredItem->create();
+                foreach (TimeHelper::subtractIntervals($restoreInterval, $occupied) as $free) {
+                    // İki dersin arasındaki teneffüs kadar kısa boşluklar tercih olarak yazılmaz
+                    if (TimeHelper::getDurationMinutes($free['start'], $free['end']) <= $break) {
+                        continue;
+                    }
 
-                $this->logger->debug('Displaced preferred slot geri yüklendi', $this->logContext([
-                    'schedule_id'    => $item->schedule_id,
-                    'day_index'      => $item->day_index,
-                    'week_index'     => $item->week_index,
-                    'restored_start' => $restoreInterval['start'],
-                    'restored_end'   => $restoreInterval['end'],
-                ]));
+                    // Preferred item'ı geri oluştur
+                    $preferredItem = new ScheduleItem();
+                    $preferredItem->schedule_id = $item->schedule_id;
+                    $preferredItem->day_index   = $item->day_index;
+                    $preferredItem->week_index  = $item->week_index;
+                    $preferredItem->start_time  = $free['start'];
+                    $preferredItem->end_time    = $free['end'];
+                    $preferredItem->status      = ScheduleItemStatus::PREFERRED->value;
+                    $preferredItem->data        = null;
+                    $preferredItem->detail      = null;
+                    $preferredItem->create();
 
-                $restored[] = $preferredItem;
+                    $this->logger->debug('Displaced preferred slot geri yüklendi', $this->logContext([
+                        'schedule_id'    => $item->schedule_id,
+                        'day_index'      => $item->day_index,
+                        'week_index'     => $item->week_index,
+                        'restored_start' => $free['start'],
+                        'restored_end'   => $free['end'],
+                    ]));
+
+                    $restored[] = $preferredItem;
+                    $occupied[] = $free;
+                }
             }
         }
 
@@ -936,6 +960,25 @@ class ScheduleService extends BaseService
 
 
 
+
+    /**
+     * Parçalanan/birleştirilen kaydın taşıdığı "yerinden edilmiş tercih" aralıklarından verilen parçaya düşenleri döner;
+     * böylece parça sonradan silindiğinde kendi payındaki tercih geri yüklenebilir.
+     *
+     * @param array<int, array{start: string, end: string}> $displaced
+     * @return array<int, array{start: string, end: string}>
+     */
+    protected function displacedPreferredWithin(array $displaced, string $start, string $end): array
+    {
+        $clipped = [];
+        foreach ($displaced as $dp) {
+            $overlap = TimeHelper::getOverlapInterval($dp['start'], $dp['end'], $start, $end);
+            if ($overlap !== null && !in_array($overlap, $clipped, true)) {
+                $clipped[] = $overlap;
+            }
+        }
+        return $clipped;
+    }
 
     /**
      * Group item'ları merge et (flatten timeline ile)
@@ -1018,6 +1061,14 @@ class ScheduleService extends BaseService
 
         $points = $this->timelineService->getCriticalPoints($startStr, $endStr, $internalPoints, $duration, $break);
 
+        // Yerinden edilen tercih bilgisi dilimlere değil, sonunda oluşan parçalara dağıtılır; dilimlerde kalsaydı
+        // hem kayıtların bilgisi birbirini ezer hem de aynı dersin dilimleri gereksiz yere ayrı kayıt olurdu
+        $displaced = $newDetail['displaced_preferred'] ?? [];
+        unset($newDetail['displaced_preferred']);
+        foreach ($involvedItems as $item) {
+            $displaced = array_merge($displaced, $item->detail['displaced_preferred'] ?? []);
+        }
+
         // 3. Dilimler (segments) üzerinden geç
         $segments = [];
         for ($i = 0; $i < count($points) - 1; $i++) {
@@ -1034,7 +1085,7 @@ class ScheduleService extends BaseService
                         $mergedData = array_merge($mergedData, $item->data);
                     }
                     if (is_array($item->detail)) {
-                        $mergedDetail = array_merge($mergedDetail, $item->detail);
+                        $mergedDetail = array_merge($mergedDetail, array_diff_key($item->detail, ['displaced_preferred' => true]));
                     }
                 }
             }
@@ -1105,6 +1156,9 @@ class ScheduleService extends BaseService
             // mergeContiguousSegments şu an için detail bilgisini korumuyor olabilir, onu düzeltelim veya burada manuel yönetelim.
             // TimelineService'i güncellediğimizi varsayarsak segment['detail'] olmalı.
             $newItem->detail = $seg['detail'] ?? null;
+            if ($segDisplaced = $this->displacedPreferredWithin($displaced, $seg['start'], $seg['end'])) {
+                $newItem->detail = ($newItem->detail ?? []) + ['displaced_preferred' => $segDisplaced];
+            }
             $newItem->create();
             $mergedItem = $this->timelineService->mergeAdjacentItems($newItem, $break);
             $createdGroupIds[] = $mergedItem->id;
