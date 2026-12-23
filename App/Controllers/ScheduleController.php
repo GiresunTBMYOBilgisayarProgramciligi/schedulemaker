@@ -308,23 +308,38 @@ class ScheduleController extends Controller
     {
         if (empty($dtos)) return;
 
-        $schedule = (new ScheduleRepository())->find($dtos[0]->scheduleId);
-        if (!$schedule) return;
+        $scheduleCache = [];
+        $checkedLessons = [];
 
-        Gate::authorize(PermissionType::UPDATE->value, clone $schedule);
+        foreach ($dtos as $dto) {
+            $scheduleId = $dto->scheduleId;
 
-        if ($schedule->owner_type === OwnerType::USER->value) {
-            $checkedLessons = [];
-            foreach ($dtos as $dto) {
-                if (empty($dto->lesson_id) || in_array($dto->lesson_id, $checkedLessons)) {
+            // Her farklı takvim (ilk öğe değil) gerçek kaydından yüklenip yetkilendirilir
+            if (!array_key_exists($scheduleId, $scheduleCache)) {
+                $scheduleCache[$scheduleId] = (new ScheduleRepository())->find($scheduleId);
+                if ($scheduleCache[$scheduleId]) {
+                    Gate::authorize(PermissionType::UPDATE->value, clone $scheduleCache[$scheduleId]);
+                }
+            }
+
+            $schedule = $scheduleCache[$scheduleId];
+            if (!$schedule || $schedule->owner_type !== OwnerType::USER->value) {
+                continue;
+            }
+
+            // Hoca programına eklenen her dersin yetkisi ayrıca kontrol edilir; ders kimliği DTO'nun
+            // data dizisindedir (ScheduleItemDTO'da lesson_id diye bir alan yoktur).
+            foreach (($dto->data ?? []) as $row) {
+                $lessonId = is_array($row) ? ($row['lesson_id'] ?? null) : null;
+                if (empty($lessonId) || in_array($lessonId, $checkedLessons, true)) {
                     continue;
                 }
                 $lessonSchedule = clone $schedule;
                 $lessonSchedule->owner_type = OwnerType::LESSON->value;
-                $lessonSchedule->owner_id = $dto->lesson_id;
-                
+                $lessonSchedule->owner_id = $lessonId;
+
                 Gate::authorize(PermissionType::UPDATE->value, clone $lessonSchedule);
-                $checkedLessons[] = $dto->lesson_id;
+                $checkedLessons[] = $lessonId;
             }
         }
     }
@@ -553,13 +568,8 @@ class ScheduleController extends Controller
         $dtos = (new ScheduleItemValidator())->getBatchDTO($items);
         $deletedDtos = (new ScheduleItemValidator())->getBatchDTO($deletedItems);
 
-        if (count($dtos) > 0) {
-            $schedule = (new ScheduleRepository())->find($dtos[0]->scheduleId);
-            if ($schedule) Gate::authorize(PermissionType::UPDATE->value, clone $schedule);
-        } elseif (count($deletedDtos) > 0) {
-            $schedule = (new ScheduleRepository())->find($deletedDtos[0]->scheduleId);
-            if ($schedule) Gate::authorize(PermissionType::UPDATE->value, clone $schedule);
-        }
+        // Taşınan ve silinen tüm öğelerin ait olduğu her takvim yetkilendirilir (yalnızca ilki değil)
+        $this->authorizeScheduleItemChanges(array_merge($dtos, $deletedDtos));
 
         $this->logger()->debug("Using ExamScheduleService::moveExamScheduleItems", $this->logContext());
         $service = new ExamScheduleService();
@@ -871,16 +881,18 @@ class ScheduleController extends Controller
         try {
             $dto = (new ToggleLockScheduleItemValidator())->getDTO($requestData);
             
-            // İlk öğenin ait olduğu program üzerinden yetki kontrolü yap
-            $firstItemId = $dto->ids[0] ?? null;
-            if ($firstItemId) {
-                $item = (new ScheduleItem())->find($firstItemId);
-                if ($item) {
-                    $schedule = (new ScheduleRepository())->find($item->schedule_id);
-                    if ($schedule) {
-                        Gate::authorize(PermissionType::MANAGE_LOCK_SCHEDULE_ITEM->value, $schedule);
-                    }
+            // Her öğenin ait olduğu program üzerinden yetki kontrolü yap (yalnızca ilki değil)
+            $checkedSchedules = [];
+            foreach ($dto->ids as $itemId) {
+                $item = (new ScheduleItem())->find($itemId);
+                if (!$item || in_array($item->schedule_id, $checkedSchedules, true)) {
+                    continue;
                 }
+                $schedule = (new ScheduleRepository())->find($item->schedule_id);
+                if ($schedule) {
+                    Gate::authorize(PermissionType::MANAGE_LOCK_SCHEDULE_ITEM->value, $schedule);
+                }
+                $checkedSchedules[] = $item->schedule_id;
             }
 
             $service = new ScheduleService();

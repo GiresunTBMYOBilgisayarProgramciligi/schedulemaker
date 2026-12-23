@@ -57,12 +57,19 @@ class ProgramPolicy extends BasePolicy
      */
     public function create(User $user, $model = null, $programData = null): bool
     {
-        if ($this->hasRole($user, UserRole::SubManager)) {
-            return true;
+        $departmentId = $programData->department_id ?? ($model->department_id ?? null);
+
+        // Müdür yardımcısı yalnızca KENDİ birimindeki bir bölüme program ekleyebilir (diğer metodlardaki
+        // birim kısıtıyla aynı); eskiden herhangi bir birime ekleyebiliyordu. Admin aşağıda kaskad ile geçer.
+        if ($this->hasRole($user, UserRole::SubManager) && !is_null($user->unit_id) && $departmentId) {
+            $unitId = (new Department())->find($departmentId)?->unit_id;
+            if ($user->unit_id == $unitId) {
+                return true;
+            }
         }
 
-        if (isset($programData->department_id)) {
-            return $this->hasCascadePermission($user, PermissionType::MANAGE_PROGRAM->value, null, ['department_id' => $programData->department_id]);
+        if ($departmentId) {
+            return $this->hasCascadePermission($user, PermissionType::MANAGE_PROGRAM->value, null, ['department_id' => $departmentId]);
         }
 
         return $this->hasCascadePermission($user, PermissionType::MANAGE_PROGRAM->value);
