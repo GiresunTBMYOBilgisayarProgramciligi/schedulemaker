@@ -50,7 +50,8 @@ class SettingsValidator extends BaseValidator
                     $errors[$errorKey] = "Ayar anahtarı (key) boş olamaz.";
                 }
 
-                if (!preg_match('/^[a-z0-9_]+$/iD', (string) $key) || !is_array($settingData)) {
+                // /i kullanılmaz: tr_TR yerel ayarında "I" harfi a-z ile eşleşmez (ör. maxDayIndex)
+                if (!preg_match('/^[A-Za-z0-9_]+$/D', (string) $key) || !is_array($settingData)) {
                     $errors[$errorKey] = "Ayar anahtarı geçersiz.";
                     continue;
                 }

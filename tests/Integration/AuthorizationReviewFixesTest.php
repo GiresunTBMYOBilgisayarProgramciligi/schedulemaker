@@ -334,7 +334,17 @@ class AuthorizationReviewFixesTest extends BaseTestCase
             $settings[$group][$key] = ['type' => 'string', 'value' => $key === 'app_url' ? 'https://okul.example' : '1'];
         }
         $this->assertArrayHasKey('maxDayIndex', $settings['lesson']);
-        $this->assertNotEmpty((new SettingsValidator())->getDTO(['settings' => $settings]));
+
+        // Uygulama tr_TR ile çalışır (Public/index.php); düzenli ifadeler yerel ayara göre farklı eşleşebilir
+        $previous = setlocale(LC_ALL, '0');
+        if (setlocale(LC_ALL, 'tr_TR.UTF-8') === false) {
+            $this->markTestSkipped('tr_TR.UTF-8 yerel ayarı kurulu değil');
+        }
+        try {
+            $this->assertNotEmpty((new SettingsValidator())->getDTO(['settings' => $settings]));
+        } finally {
+            setlocale(LC_ALL, $previous);
+        }
     }
 
     public function testOnlyAdminCanChangeSiteAddress(): void

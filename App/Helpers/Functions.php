@@ -89,7 +89,7 @@ function appUrl(): string
 
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['SERVER_PORT'] ?? null) == 443;
     $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
-    if (!preg_match('/^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::\d+)?$/i', $host)) {
+    if (!preg_match('/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::\d+)?$/', $host)) {
         $host = 'localhost';
     }
     return ($isHttps ? 'https://' : 'http://') . $host;
