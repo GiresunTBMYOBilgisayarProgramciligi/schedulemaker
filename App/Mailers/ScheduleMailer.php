@@ -4,6 +4,7 @@ namespace App\Mailers;
 
 use App\Core\Mailer;
 use App\Core\View;
+use function App\Helpers\getSettingValue;
 use App\Models\Department;
 use App\Models\Lesson;
 use App\Models\LessonAssignment;
@@ -462,6 +463,13 @@ class ScheduleMailer extends Mailer
 
     private function getAppUrl(): string
     {
+        // Host başlığı zehirlenmesine karşı önce yapılandırılmış URL kullanılır (ayarlar > genel > app_url);
+        // tanımlı değilse isteğin host başlığına düşülür.
+        $configured = trim((string) getSettingValue('app_url', 'general', ''));
+        if ($configured !== '') {
+            return rtrim($configured, '/');
+        }
+
         $protocol = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http";
         $domain = $_SERVER['HTTP_HOST'] ?? 'localhost';
         return $protocol . "://" . $domain;

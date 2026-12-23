@@ -2,6 +2,9 @@
  * ScheduleNotes.js
  * Hoca İstekleri ve Notları Yönetimi (Vanilla JS Handler)
  */
+// Kullanıcı girdisi (not metni, geri bildirim, isim) innerHTML'e basılırken XSS'e karşı kaçışlanır
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+
 class ScheduleNotesHandler {
     constructor() {
         this.initEventListeners();
@@ -326,7 +329,7 @@ class ScheduleNotesHandler {
                             <div class="card-header bg-light d-flex justify-content-between align-items-center p-2 px-3">
                                 <div>
                                     <strong class="fs-6">
-                                        ${note.user_id ? `<a href="/admin/profile/${note.user_id}" target="_blank" class="text-primary text-decoration-none" title="Hoca Profilini Göster">${note.lecturer_name || ''}</a>` : (note.lecturer_name || '')}
+                                        ${note.user_id ? `<a href="/admin/profile/${note.user_id}" target="_blank" class="text-primary text-decoration-none" title="Hoca Profilini Göster">${escapeHtml(note.lecturer_name || '')}</a>` : escapeHtml(note.lecturer_name || '')}
                                     </strong>
                                     <small class="text-muted d-block">${note.academic_year} - ${note.semester} (${note.schedule_type})</small>
                                 </div>
@@ -339,11 +342,11 @@ class ScheduleNotesHandler {
                             </div>
                             <div class="card-body">
                                 <blockquote class="blockquote bg-white p-3 rounded border-start border-4 border-primary fs-6 mb-3">
-                                    ${note.note}
+                                    ${escapeHtml(note.note)}
                                 </blockquote>
                                 ${note.read_at ? `
                                     <p class="text-muted small mb-2">
-                                        <i class="bi bi-eye-fill text-info"></i> Görüldü: <strong>${note.read_by ? `<a href="/admin/profile/${note.read_by}" target="_blank" class="text-dark text-decoration-none" title="Profilini Göster">${note.read_by_name || 'Düzenleyici'}</a>` : (note.read_by_name || 'Düzenleyici')}</strong> (${note.read_at})
+                                        <i class="bi bi-eye-fill text-info"></i> Görüldü: <strong>${note.read_by ? `<a href="/admin/profile/${note.read_by}" target="_blank" class="text-dark text-decoration-none" title="Profilini Göster">${escapeHtml(note.read_by_name || 'Düzenleyici')}</a>` : escapeHtml(note.read_by_name || 'Düzenleyici')}</strong> (${note.read_at})
                                     </p>
                                 ` : ''}
                                 
@@ -361,7 +364,7 @@ class ScheduleNotesHandler {
                                         <label class="form-label small fw-bold mb-1">Geri Bildirim / Açıklama:</label>
                                         <input type="text" class="form-control form-control-sm note-feedback-input" 
                                                placeholder="Hocaya mail ile iletilecek açıklama..." 
-                                               value="${note.editor_feedback || ''}">
+                                               value="${escapeHtml(note.editor_feedback || '')}">
                                     </div>
                                     <div class="col-md-3 text-end pt-3">
                                         <button type="button" class="btn btn-sm btn-primary w-100 btn-save-note-status">

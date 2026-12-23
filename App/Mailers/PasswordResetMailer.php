@@ -5,6 +5,7 @@ namespace App\Mailers;
 use App\Core\Mailer;
 use App\Core\View;
 use App\Models\User;
+use function App\Helpers\getSettingValue;
 
 class PasswordResetMailer extends Mailer
 {
@@ -68,6 +69,13 @@ class PasswordResetMailer extends Mailer
      */
     private function getAppUrl(): string
     {
+        // Host başlığı zehirlenmesine karşı önce yapılandırılmış URL kullanılır (ayarlar > genel > app_url);
+        // tanımlı değilse isteğin host başlığına düşülür.
+        $configured = trim((string) getSettingValue('app_url', 'general', ''));
+        if ($configured !== '') {
+            return rtrim($configured, '/');
+        }
+
         $port = $_SERVER['SERVER_PORT'] ?? null;
         $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || $port == 443;
         $protocol = $isHttps ? "https://" : "http://";

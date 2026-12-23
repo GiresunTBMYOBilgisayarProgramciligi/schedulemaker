@@ -470,6 +470,9 @@ window.loadMyScheduleNotes = async function() {
     const listContainer = document.getElementById('my-schedule-notes-list');
     if (!listContainer) return;
 
+    // Kullanıcı girdisi innerHTML'e basılırken XSS'e karşı kaçışlanır
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+
     const profileUserId = <?= (int)$user->id ?>;
     const canManageNotes = <?= Gate::check('canManageNotes', ScheduleNote::class) ? 'true' : 'false' ?>;
 
@@ -524,16 +527,16 @@ window.loadMyScheduleNotes = async function() {
                             </div>
                         </div>
                         <div class="card-body p-3">
-                            <p class="mb-2 text-dark fs-6">${note.note}</p>
+                            <p class="mb-2 text-dark fs-6">${escapeHtml(note.note)}</p>
                             ${note.read_at ? `
                                 <div class="small text-muted mb-1">
-                                    <i class="bi bi-eye-fill text-info me-1"></i> Görüldü: <strong>${note.read_by_name || 'Düzenleyici'}</strong> (${note.read_at})
+                                    <i class="bi bi-eye-fill text-info me-1"></i> Görüldü: <strong>${escapeHtml(note.read_by_name || 'Düzenleyici')}</strong> (${note.read_at})
                                 </div>
                             ` : '<div class="small text-warning"><i class="bi bi-clock me-1"></i> Henüz düzenleyici tarafından görülmedi.</div>'}
                             ${note.editor_feedback ? `
                                 <div class="alert alert-success p-2 mt-2 mb-0 small border-start border-4 border-success">
-                                    <strong><i class="bi bi-chat-left-text-fill me-1"></i> Düzenleyici Notu (${note.status_updated_by_name || ''}):</strong><br>
-                                    ${note.editor_feedback}
+                                    <strong><i class="bi bi-chat-left-text-fill me-1"></i> Düzenleyici Notu (${escapeHtml(note.status_updated_by_name || '')}):</strong><br>
+                                    ${escapeHtml(note.editor_feedback)}
                                 </div>
                             ` : ''}
 
@@ -552,7 +555,7 @@ window.loadMyScheduleNotes = async function() {
                                         <label class="form-label small fw-bold mb-1">Geri Bildirim / Açıklama:</label>
                                         <input type="text" class="form-control form-control-sm note-feedback-input" 
                                                placeholder="Hocaya mail ile iletilecek açıklama..." 
-                                               value="${note.editor_feedback || ''}">
+                                               value="${escapeHtml(note.editor_feedback || '')}">
                                     </div>
                                     <div class="col-md-3 text-end pt-3">
                                         <button type="button" class="btn btn-sm btn-primary w-100 btn-save-note-status">

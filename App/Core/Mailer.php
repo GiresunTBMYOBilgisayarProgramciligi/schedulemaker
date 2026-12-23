@@ -276,7 +276,7 @@ abstract class Mailer
     }
 
     /**
-     * E-postayı simülasyon modunda doğrudan Public/mail_log.html dosyasına görsel olarak kaydeder.
+     * E-postayı simülasyon modunda görsel olarak log dizinine (web kökü dışına) kaydeder.
      */
     public static function logEmailToFileDirect(
         string $toEmail,
@@ -300,7 +300,13 @@ abstract class Mailer
                 $attachmentBadges = "<span class='text-muted small'>Ek yok</span>";
             }
 
-            $logFilePath = dirname(__DIR__, 2) . '/Public/mail_log.html';
+            // Log dosyası web kökünün (Public) DIŞINA yazılır; aksi halde şifre sıfırlama bağlantıları
+            // dahil tüm e-posta gövdeleri tarayıcıdan erişilebilir oluyordu.
+            $logDir = $_ENV['LOG_PATH'] ?? dirname(__DIR__, 2) . '/Logs';
+            if (!is_dir($logDir)) {
+                @mkdir($logDir, 0770, true);
+            }
+            $logFilePath = $logDir . '/mail_log.html';
 
             $newEntry = View::renderEmail('simulation/mail_card', [
                 'subject'          => $safeSubject,
