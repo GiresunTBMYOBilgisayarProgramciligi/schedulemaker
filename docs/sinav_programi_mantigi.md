@@ -38,7 +38,7 @@ Sınav çakışmaları şu prensiplere göre denetlenir:
 `ConflictService`, gelen veride `assignments` olup olmadığına bakarak sınav çakışma mantığını otomatik olarak devreye sokar.
 
 ### Günlük Sınav Sınırı (Esnek Uyarı)
-Yönetmeliğe göre bir programda (`program_id` + `semester_no`) bir günde en fazla 2 sınav yapılabilir (`DailyExamLimitRule::MAX_EXAMS_PER_DAY`).
+Yönetmeliğe göre bir programda (`program_id` + `semester_no`) bir günde **final sınavında en fazla 1**, **ara sınav ve bütünlemede en fazla 2** sınav yapılabilir (`ExamType::maxExamsPerDay()`; uyarı kuralı `DailyExamLimitRule`, Sınav Analizleri sayfası ve `bin/exam_daily_limit.php` aynı değeri kullanır).
 - Kural **engelleyici değildir**: sınav ekleme/taşıma/düzenleme öncesi `ExamScheduleCard.confirmDailyExamLimit()` `/ajax/checkExamDailyLimit` endpoint'ini çağırır; sınır aşılıyorsa uyarı gösterilir ve kullanıcı onaylarsa işlem devam eder.
 - Aynı saat diliminde olan sınavlar (gruplar, `exam_parent_lesson_id` ile birleştirilmiş dersler) **tek sınav** sayılır.
 - Taşıma/düzenlemede silinecek sınav (ve kardeş kayıtları) sayıma dahil edilmez.

@@ -17,6 +17,7 @@
 use App\Core\View;
 use App\Enums\ExamType;
 use App\Helpers\TimeHelper;
+use App\Services\Schedule\ExamRules\DailyExamLimitRule;
 use function App\Helpers\e;
 
 $dutyWithTasks = array_filter($examDutyStats, fn($r) => $r['total'] > 0);
@@ -318,7 +319,7 @@ $lessonLine = static fn(array $d) => e(
                         </div>
                         <div class="card-body">
                             <p class="text-muted small">
-                                Yönetmeliğe göre bir sınıfın bir günde en fazla <?= (int)$dailyLimit['max'] ?> sınavı olabilir.
+                                <?= e(DailyExamLimitRule::limitText($analyzedExamTypes)) ?>
                                 Aynı saat dilimindeki sınavlar (gruplar, sınav birleştirmeleri) tek sınav sayılır.
                             </p>
                             <div class="row g-2 mb-3 text-center">

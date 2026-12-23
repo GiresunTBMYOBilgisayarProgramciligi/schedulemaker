@@ -97,6 +97,15 @@ enum ExamType: string
     }
 
     /**
+     * Yönetmeliğe göre bir sınıfın (program + yarıyıl) bir günde en fazla kaç sınavı olabileceği:
+     * final sınavlarında 1, ara sınav ve bütünlemede 2.
+     */
+    public function maxExamsPerDay(): int
+    {
+        return $this === self::FINAL ? 1 : 2;
+    }
+
+    /**
      * Bugün sırada olan sınav türü; dönem tarihleri ayarlardan ('exam' grubu) okunur.
      * Bitiş tarihi ayarı yoksa başlangıç tarihinden dönem süresi kadar sonrası kullanılır.
      */

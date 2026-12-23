@@ -10,6 +10,7 @@ use App\DTOs\ScheduleItemDTO;
 use App\Models\ScheduleItem;
 use App\Enums\OwnerType;
 use App\Enums\ClassroomType;
+use App\Enums\ExamType;
 use App\Repositories\ScheduleRepository;
 
 class ExamScheduleServiceTest extends BaseTestCase
@@ -485,6 +486,8 @@ class ExamScheduleServiceTest extends BaseTestCase
     {
         $secondClassLesson = $this->insertExtraLesson('Fizik 2', 3);
         $secondClassSchedule = $this->insertProgramSchedule(3);
+        // Yalnızca sınıf çakışması kuralı denensin: finalde aynı gün ikinci sınav günlük sınıra da takılır
+        $this->useExamType(ExamType::MIDTERM);
 
         $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 1, '09:00:00', '10:00:00')]);
         $this->service->saveExamScheduleItems([$this->makeExamDto($secondClassLesson, 1, '11:00:00', '12:00:00', null, $secondClassSchedule)]);
@@ -965,8 +968,40 @@ class ExamScheduleServiceTest extends BaseTestCase
         $this->assertSame([], (new \App\Repositories\LessonRepository())->getExamParentNames([$groupA], 'Bahar', '2025 - 2026'), 'Başka dönemin bağı gelmemeli');
     }
 
+    /** Test programının sınav takvimlerini verilen sınav türüne çevirir (setUp final sınavı oluşturur). */
+    private function useExamType(ExamType $type): void
+    {
+        $this->getDb()->prepare("UPDATE schedules SET type = ? WHERE owner_type = 'program' AND owner_id = ?")
+            ->execute([$type->value, $this->progId]);
+    }
+
+    /** Final sınavında aynı gün ikinci sınav uyarı üretir; vize ve bütünlemede üretmez. */
+    public function testDailyExamLimitWarnsOnSecondFinalExamOfSameDay(): void
+    {
+        $lesson2 = $this->insertExtraLesson('Fizik');
+
+        foreach ([ExamType::FINAL, ExamType::MIDTERM, ExamType::MAKEUP] as $i => $type) {
+            $this->useExamType($type);
+            // Her tür kendi gününde denenir
+            $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, $i, '09:00:00', '10:00:00')]);
+            $groups = $this->warnings->checkGrouped([$this->makeExamDto($lesson2, $i, '11:00:00', '12:00:00')]);
+
+            if ($type !== ExamType::FINAL) {
+                $this->assertSame([], $groups, $type->label());
+                continue;
+            }
+            $this->assertCount(1, $groups);
+            $this->assertStringContainsString('Final Sınavı döneminde bir günde en fazla 1 sınav', $groups[0]['messages'][0]);
+            $this->assertStringContainsString('Final Sınavı için 1', $groups[0]['description']);
+            // Aynı saatteki (birleşik/grup) sınav ve başka gün uyarı üretmez
+            $this->assertSame([], $this->warnings->check([$this->makeExamDto($lesson2, $i, '09:00:00', '10:00:00')]));
+            $this->assertSame([], $this->warnings->check([$this->makeExamDto($lesson2, $i + 1, '11:00:00', '12:00:00')]));
+        }
+    }
+
     public function testDailyExamLimitWarnsOnThirdExamOfSameDay(): void
     {
+        $this->useExamType(ExamType::MIDTERM);
         $lesson2 = $this->insertExtraLesson('Fizik');
         $lesson3 = $this->insertExtraLesson('Kimya');
 
@@ -991,6 +1026,7 @@ class ExamScheduleServiceTest extends BaseTestCase
         $lesson3 = $this->insertExtraLesson('Kimya');
         $secondClassLesson = $this->insertExtraLesson('Fizik 2', 3);
         $secondClassSchedule = $this->insertProgramSchedule(3);
+        $this->useExamType(ExamType::MIDTERM);
 
         $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 1, '09:00:00', '10:00:00')]);
         $this->service->saveExamScheduleItems([$this->makeExamDto($lesson2, 1, '11:00:00', '12:00:00')]);
@@ -1015,6 +1051,7 @@ class ExamScheduleServiceTest extends BaseTestCase
 
     public function testDailyExamLimitCountsSameSlotOnce(): void
     {
+        $this->useExamType(ExamType::MIDTERM);
         $lesson2 = $this->insertExtraLesson('Fizik');
         $lesson3 = $this->insertExtraLesson('Kimya');
 
@@ -1027,6 +1064,7 @@ class ExamScheduleServiceTest extends BaseTestCase
 
     public function testDailyExamLimitIgnoresDeletedItemOnMove(): void
     {
+        $this->useExamType(ExamType::MIDTERM);
         $lesson2 = $this->insertExtraLesson('Fizik');
         $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 1, '09:00:00', '10:00:00')]);
         $this->service->saveExamScheduleItems([$this->makeExamDto($lesson2, 1, '11:00:00', '12:00:00')]);

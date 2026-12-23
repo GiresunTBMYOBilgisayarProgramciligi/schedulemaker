@@ -4,7 +4,7 @@
  * ScheduleMaker - Sınav Programı Günlük Sınav Sınırı Raporu
  *
  * Kayıtlı sınav programlarında bir sınıfın (program + yarıyıl) aynı günde yapılabilecek en fazla sınav
- * sayısını (DailyExamLimitRule::MAX_EXAMS_PER_DAY) aşan günlerini listeler. Yalnızca okuma yapar,
+ * sayısını (ExamType::maxExamsPerDay: final 1, vize ve bütünleme 2) aşan günlerini listeler. Yalnızca okuma yapar,
  * veritabanında değişiklik yapmaz. Uygulamadaki uyarı kuralıyla aynı şekilde, aynı saat dilimindeki
  * sınavlar (gruplar, sınav birleştirmeleri) tek sınav sayılır.
  *
@@ -13,7 +13,7 @@
  *                                [--program=<id>] [--max=<sayı>] [--format=text|json]
  *
  * Seçenek verilmezse tip = vize, dönem ve akademik yıl = sistem ayarlarındaki geçerli değerler,
- * sınır = DailyExamLimitRule::MAX_EXAMS_PER_DAY.
+ * sınır = sınav tipinin günlük sınırı (ExamType::maxExamsPerDay).
  * Sınırı aşan gün bulunursa çıkış kodu 1, bulunmazsa 0, hata olursa 2 olur.
  */
 

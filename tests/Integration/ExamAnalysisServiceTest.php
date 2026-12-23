@@ -94,10 +94,10 @@ class ExamAnalysisServiceTest extends BaseTestCase
         return $this->analysis->incompleteLessons(ExamType::MIDTERM, self::SEMESTER, self::YEAR, [$this->progId]);
     }
 
-    private function insertSchedule(int $programId, int $semesterNo): int
+    private function insertSchedule(int $programId, int $semesterNo, ExamType $type = ExamType::MIDTERM): int
     {
         return $this->insert('schedules', [
-            'type' => ExamType::MIDTERM->value,
+            'type' => $type->value,
             'owner_type' => OwnerType::PROGRAM->value,
             'owner_id' => $programId,
             'semester_no' => $semesterNo,
@@ -247,6 +247,21 @@ class ExamAnalysisServiceTest extends BaseTestCase
         $this->assertSame(1, $violation['class']);
         $this->assertSame('09:00:00', $violation['exams'][0]['start']);
         $this->assertCount(3, $violation['exams']);
+    }
+
+    /** Final sınavında günlük sınır 1'dir; aynı düzen vize ve bütünlemede ihlal sayılmaz. */
+    public function testDailyLimitIsOneForFinalExams(): void
+    {
+        $lessons = [$this->insertLesson('Matematik', 1), $this->insertLesson('Fizik', 1)];
+        foreach ([[ExamType::MIDTERM, 2, 0], [ExamType::FINAL, 1, 1], [ExamType::MAKEUP, 2, 0]] as [$type, $max, $violations]) {
+            $schedule = $this->insertSchedule($this->progId, 1, $type);
+            $this->saveExam($lessons[0], $schedule, 1, '09:00:00', '10:00:00');
+            $this->saveExam($lessons[1], $schedule, 1, '11:00:00', '12:00:00');
+
+            $result = $this->analysis->dailyLimitViolations($type, self::SEMESTER, self::YEAR, [$this->progId]);
+            $this->assertSame($max, $result['max'], $type->label());
+            $this->assertSame($violations, $result['violation_count'], $type->label());
+        }
     }
 
     public function testDailyLimitCountsGroupsAsSingleExamAndHonorsCustomMax(): void

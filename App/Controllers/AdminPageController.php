@@ -286,7 +286,7 @@ class AdminPageController extends Controller
 
     /**
      * Sınav tipi başına üretilen analiz sonuçlarını tek sonuçta birleştirir.
-     * Sayaçlar toplanır ('max' gibi ayarlar ilk sonuçtan alınır), program listeleri sınav tipi sırasıyla
+     * Sayaçlar toplanır (günlük sınır 'max' türe göre değiştiğinden birleşik sonuca alınmaz), program listeleri sınav tipi sırasıyla
      * art arda eklenir ve her programa 'exam_type' (ExamType değeri) yazılır.
      * 'affected_program_count' sorun çıkan farklı program sayısıdır.
      *
@@ -301,7 +301,9 @@ class AdminPageController extends Controller
                     foreach ($value as $program) {
                         $merged['programs'][] = $program + ['exam_type' => $type];
                     }
-                } elseif (is_int($value) && $key !== 'max') {
+                } elseif ($key === 'max') {
+                    continue;
+                } elseif (is_int($value)) {
                     $merged[$key] = ($merged[$key] ?? 0) + $value;
                 } elseif (!array_key_exists($key, $merged)) {
                     $merged[$key] = $value;

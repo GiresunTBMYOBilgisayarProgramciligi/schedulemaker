@@ -9,7 +9,6 @@ use App\Enums\OwnerType;
 use App\Models\Lesson;
 use App\Helpers\TimeHelper;
 use App\Services\Schedule\ExamRules\ClassOverlap;
-use App\Services\Schedule\ExamRules\DailyExamLimitRule;
 use PDO;
 
 /**
@@ -91,12 +90,12 @@ class ExamAnalysisService
      * (bkz. DailyExamLimitRule). Aynı saat dilimindeki sınavlar (gruplar, sınav birleştirmeleri) tek sayılır.
      *
      * @param int[]|null $programIds Verilirse yalnızca bu programlar; null ise tüm programlar
-     * @param int|null $max Günlük sınır; verilmezse DailyExamLimitRule::MAX_EXAMS_PER_DAY
+     * @param int|null $max Günlük sınır; verilmezse sınav türünün sınırı (ExamType::maxExamsPerDay)
      * @return array{max:int, item_count:int, class_count:int, violation_count:int, programs:array<int, array{program_id:int, program:string, unit:string, violations:array}>}
      */
     public function dailyLimitViolations(ExamType $type, string $semester, string $academicYear, ?array $programIds = null, ?int $max = null): array
     {
-        $max ??= DailyExamLimitRule::MAX_EXAMS_PER_DAY;
+        $max ??= $type->maxExamsPerDay();
         $items = $this->loadProgramItems($type, $semester, $academicYear, $programIds);
         $lessons = $this->lessonsById(array_column($items, 'lesson_id'));
 

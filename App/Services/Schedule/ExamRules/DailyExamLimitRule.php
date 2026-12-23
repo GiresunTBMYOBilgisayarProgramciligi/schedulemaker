@@ -2,18 +2,18 @@
 
 namespace App\Services\Schedule\ExamRules;
 
+use App\Enums\ExamType;
 use App\Helpers\TimeHelper;
 use function App\Helpers\getClassFromSemesterNo;
 
 /**
- * Yönetmeliğe göre bir programda (program_id + semester_no) bir günde en fazla MAX_EXAMS_PER_DAY sınav yapılabilir.
+ * Yönetmeliğe göre bir programda (program_id + semester_no) bir günde yapılabilecek sınav sayısı sınav türüne göre
+ * sınırlıdır (final 1, ara sınav ve bütünleme 2; bkz. ExamType::maxExamsPerDay).
  *
  * Aynı saat diliminde olan sınavlar (gruplar, sınav birleştirmeleri) tek sınav sayılır.
  */
 class DailyExamLimitRule implements ExamWarningRule
 {
-    public const MAX_EXAMS_PER_DAY = 2;
-
     public function title(): string
     {
         return 'Günlük sınav sınırı aşılıyor';
@@ -21,9 +21,28 @@ class DailyExamLimitRule implements ExamWarningRule
 
     public function description(): string
     {
-        return 'Yönetmeliğe göre bir sınıfın bir günde en fazla ' . self::MAX_EXAMS_PER_DAY . ' sınavı olabilir. '
+        return self::limitText() . ' '
             . 'Aynı saat dilimindeki sınavlar (gruplar, birleştirilmiş sınavlar) tek sınav sayılır. '
             . 'Sınavlardan birini başka bir güne taşımanız önerilir.';
+    }
+
+    /**
+     * Verilen sınav türlerinin günlük sınırını anlatan cümle; sınırı aynı olan türler birlikte yazılır.
+     *
+     * @param ExamType[]|null $types Verilmezse tüm sınav türleri
+     */
+    public static function limitText(?array $types = null): string
+    {
+        $labelsByMax = [];
+        foreach ($types ?? ExamType::cases() as $type) {
+            $labelsByMax[$type->maxExamsPerDay()][] = $type->label();
+        }
+        $parts = [];
+        foreach ($labelsByMax as $max => $labels) {
+            $parts[] = implode(' ve ', $labels) . " için {$max}";
+        }
+
+        return 'Yönetmeliğe göre bir sınıfın bir günde yapılabilecek en fazla sınav sayısı: ' . implode(', ', $parts) . '.';
     }
 
     public function check(ExamRuleContext $context): array
@@ -32,6 +51,10 @@ class DailyExamLimitRule implements ExamWarningRule
         $targets = [];
 
         foreach ($context->newExams() as $exam) {
+            $type = ExamType::tryFrom((string) $exam['schedule']->type);
+            if ($type === null) {
+                continue;
+            }
             $dto = $exam['dto'];
             $newSlot = "{$dto->startTime}|{$dto->endTime}";
 
@@ -48,6 +71,7 @@ class DailyExamLimitRule implements ExamWarningRule
                         'program_id' => $program['program_id'],
                         'semester_no' => $program['semester_no'],
                         'day_index' => $dto->dayIndex,
+                        'type' => $type,
                         'slots' => $slots,
                     ];
                 }
@@ -58,7 +82,8 @@ class DailyExamLimitRule implements ExamWarningRule
         $warnings = [];
         foreach ($targets as $target) {
             $count = count($target['slots']);
-            if ($count <= self::MAX_EXAMS_PER_DAY) {
+            $max = $target['type']->maxExamsPerDay();
+            if ($count <= $max) {
                 continue;
             }
             $programName = $context->programName($target['program_id']);
@@ -67,7 +92,7 @@ class DailyExamLimitRule implements ExamWarningRule
             $names = implode(', ', array_filter($target['slots']));
             $warnings[] = trim("{$programName} {$classLabel}") . ": {$dayName} günü {$count} sınav olacak"
                 . ($names !== '' ? " ({$names})" : '')
-                . ". Yönetmeliğe göre bir günde en fazla " . self::MAX_EXAMS_PER_DAY . " sınav yapılabilir.";
+                . ". Yönetmeliğe göre {$target['type']->label()} döneminde bir günde en fazla {$max} sınav yapılabilir.";
         }
 
         return $warnings;
