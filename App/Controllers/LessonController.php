@@ -542,11 +542,8 @@ class LessonController extends Controller
     {
         $dto = (new LessonValidator(isAssignmentUpdate: true))->getDTO($requestData);
 
-        // Yalnızca bölüm başkanı ve üstü dersin hoca/program gibi alanlarını değiştirebilir; sıradan öğretim
-        // elemanı kendi dersinde yalnızca mevcut ve derslik türünü güncelleyebilir (tam düzenleme yolu kapalı).
-        $isLecturerOwnLesson = !Gate::allowsRole(UserRole::DepartmentHead->value);
-
-        (new LessonService())->updateLessonData((int)$dto->id, $dto, $isLecturerOwnLesson);
+        // Kimin hangi alanı değiştirebileceğini updateLessonData denetler
+        (new LessonService())->updateLessonData((int)$dto->id, $dto, false);
 
         return [
             'status' => 'success',

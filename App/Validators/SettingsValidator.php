@@ -34,6 +34,13 @@ class SettingsValidator extends BaseValidator
                 continue;
             }
 
+            // Veritabanı karşılaştırması büyük/küçük harf ve aksan duyarsız olduğundan "Permissions" gibi yazımlar
+            // korunan ayarlarla eşleşir; bu yüzden yalnızca yalın adlar kabul edilir
+            if (!preg_match('/^[a-z0-9_]+$/D', (string) $group) || !is_array($settings)) {
+                $errors["settings[{$group}]"] = 'Ayar grubu geçersiz.';
+                continue;
+            }
+
             foreach ($settings as $key => $settingData) {
                 // Hata mesajını ayar HTML "name" formatına göre ayarlayalım
                 // HTML input name formatı: name="settings[group][key][value]" (veya benzeri, örn: name="settings[genel][title]")
@@ -43,8 +50,22 @@ class SettingsValidator extends BaseValidator
                     $errors[$errorKey] = "Ayar anahtarı (key) boş olamaz.";
                 }
 
+                if (!preg_match('/^[a-z0-9_]+$/iD', (string) $key) || !is_array($settingData)) {
+                    $errors[$errorKey] = "Ayar anahtarı geçersiz.";
+                    continue;
+                }
+
                 if (!isset($settingData['type']) || empty($settingData['type'])) {
                     $errors[$errorKey] = "'$key' anahtarı için geçerli bir tip (type) belirtilmemiş.";
+                }
+
+                // E-postalardaki bağlantılar bu adresle kurulur; yalnızca kök adres kabul edilir
+                if ($group === 'general' && strtolower((string) $key) === 'app_url') {
+                    $url = trim((string) ($settingData['value'] ?? ''));
+                    if ($url !== '' && (!filter_var($url, FILTER_VALIDATE_URL)
+                            || !preg_match('#^https?://[^/?\#@]+/?$#i', $url))) {
+                        $errors[$errorKey] = "Site adresi https://ornek.edu.tr biçiminde olmalıdır.";
+                    }
                 }
 
                 // Check allowed types

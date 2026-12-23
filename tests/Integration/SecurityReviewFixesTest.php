@@ -6,16 +6,19 @@ use App\Controllers\Auth\PasswordResetController;
 use App\DTOs\ScheduleItemDTO;
 use App\Enums\ClassroomType;
 use App\Enums\OwnerType;
+use App\Models\Classroom;
 use App\Models\Department;
 use App\Models\Lesson;
 use App\Models\ScheduleItem;
 use App\Models\ScheduleNote;
 use App\Models\User;
 use App\Repositories\ScheduleRepository;
+use App\Services\ClassroomService;
 use App\Services\DepartmentService;
 use App\Services\Schedule\AvailabilityService;
 use App\Services\Schedule\ExamScheduleService;
 use App\Services\Schedule\ScheduleService;
+use App\Services\UserService;
 use Tests\BaseTestCase;
 
 /**
@@ -116,6 +119,69 @@ class SecurityReviewFixesTest extends BaseTestCase
 
         $this->assertSame(1, $this->programItemCount(), 'Gözetmen silinince program sınavı kalmalı');
         $this->assertSame(0, $this->observerItemCount(), 'Gözetmenin kendi kaydı silinmeli');
+    }
+
+    private function makeObserver(string $name): int
+    {
+        return $this->insert('users', [
+            'name' => $name, 'last_name' => 'Etmen', 'mail' => uniqid('sr_obs') . '@test.com',
+            'role' => 'lecturer', 'department_id' => $this->deptId, 'unit_id' => $this->unitId,
+        ]);
+    }
+
+    /** Dönemdeki tüm sınav kayıtlarını (program, ders, derslik, gözetmen) görüntülendiği gibi çözer. */
+    private function resolveExamItems(int ...$ownerIds): array
+    {
+        $items = [];
+        foreach ((new ScheduleRepository())->findBy(['type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']) as $schedule) {
+            if (!in_array((int) $schedule->owner_id, $ownerIds, true)) {
+                continue;
+            }
+            foreach ((new ScheduleItem())->get()->where(['schedule_id' => $schedule->id])->all() as $item) {
+                $items[$schedule->owner_type] = $item;
+                $item->getSlotDatas(); // silinmiş kayda referans varsa istisna fırlatır
+            }
+        }
+        return $items;
+    }
+
+    /** Silinen gözetmen sınavın atamalarından da çıkmalı; diğer gözetmen kalmalı ve program açılabilmeli. */
+    public function testDeletedObserverIsRemovedFromRemainingExamRecords(): void
+    {
+        $second = $this->makeObserver('Ikinci');
+        $dto = ScheduleItemDTO::fromArray(array_replace($this->examDto(1)->toArray(), [
+            'detail' => ['assignments' => [[
+                'classroom_id' => $this->classroomId, 'classroom_name' => 'Salon',
+                'observer_id' => $this->observerId, 'observer_name' => 'Goz Etmen',
+                'observers' => [['id' => $this->observerId, 'name' => 'Goz Etmen'], ['id' => $second, 'name' => 'Ikinci Etmen']],
+            ]]],
+        ]));
+        $this->exam->saveExamScheduleItems([$dto]);
+
+        (new UserService())->deleteUser((new User())->find($this->observerId));
+
+        $items = $this->resolveExamItems($this->progId, $this->lessonId, $this->classroomId, $second);
+        $this->assertEqualsCanonicalizing(['program', 'lesson', 'classroom', 'user'], array_keys($items));
+        $assignment = $items['program']->detail['assignments'][0];
+        $this->assertSame([$second], array_map('intval', array_column($assignment['observers'], 'id')));
+        $this->assertSame($second, (int) $assignment['observer_id']);
+        $this->assertSame($second, (int) $items['classroom']->data[0]['lecturer_id'], 'Salon kaydı kalan gözetmeni göstermeli');
+        $this->assertStringNotContainsString('Goz Etmen', serialize(array_map(fn($i) => [$i->data, $i->detail], $items)));
+    }
+
+    /** Derslik silinince sınav ve gözetmen kalmalı, silinen dersliğe referans kalmamalı. */
+    public function testDeletedClassroomIsRemovedFromRemainingExamRecords(): void
+    {
+        $this->exam->saveExamScheduleItems([$this->examDto(1)]);
+
+        (new ClassroomService())->deleteClassroom((new Classroom())->find($this->classroomId));
+
+        $items = $this->resolveExamItems($this->progId, $this->lessonId, $this->observerId);
+        $this->assertEqualsCanonicalizing(['program', 'lesson', 'user'], array_keys($items));
+        $assignment = $items['program']->detail['assignments'][0];
+        $this->assertNull($assignment['classroom_id']);
+        $this->assertSame($this->observerId, (int) $assignment['observers'][0]['id']);
+        $this->assertEmpty($items['user']->data[0]['classroom_id']);
     }
 
     /** Kilitli sınav taşınırken silme başarısız olursa işlem durur, çift kayıt oluşmaz. */

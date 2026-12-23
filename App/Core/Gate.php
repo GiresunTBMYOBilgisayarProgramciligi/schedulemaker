@@ -46,6 +46,15 @@ class Gate
     ];
 
     /**
+     * Rolün hiyerarşideki sayısal seviyesi (bilinmeyen rol en düşük seviyededir).
+     */
+    public static function roleLevel(string|UserRole|null $role): int
+    {
+        $key = $role instanceof UserRole ? $role->value : (string) $role;
+        return self::$roleLevels[$key] ?? 50;
+    }
+
+    /**
      * Belirtilen model için yetki kontrolü yapar
      * 
      * @param string $action 'view', 'create', 'update', 'delete', 'list' vb.

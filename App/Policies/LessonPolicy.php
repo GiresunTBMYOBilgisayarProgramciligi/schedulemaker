@@ -65,9 +65,7 @@ class LessonPolicy extends BasePolicy
         if ($this->hasRole($user, UserRole::SubManager)) {
             if (isset($lessonData->department_id)) {
                 $dept = (new Department())->find($lessonData->department_id);
-                if ($dept && !is_null($user->unit_id) && $user->unit_id == $dept->unit_id) {
-                    return true;
-                }
+                return $dept && !is_null($user->unit_id) && $user->unit_id == $dept->unit_id;
             }
             return !is_null($user->unit_id);
         }
@@ -96,16 +94,21 @@ class LessonPolicy extends BasePolicy
      */
     public function update(User $user, Lesson $lesson): bool
     {
+        // Akademisyen kendi dersini güncelleyebilir; değiştirebileceği alanlar kısıtlıdır (bkz. edit_details)
+        return $user->id === $lesson->lecturer?->id || $this->edit_details($user, $lesson);
+    }
+
+    /**
+     * Dersin tüm bilgilerini (hoca, program, saat vb.) değiştirme yetkisi.
+     * Yalnızca dersin hocası olmak yetmez; hoca kendi dersinde sadece mevcut ve derslik türünü değiştirebilir.
+     */
+    public function edit_details(User $user, Lesson $lesson): bool
+    {
         if ($this->hasRole($user, UserRole::SubManager)) {
             $lessonUnitId = $lesson->department ? $lesson->department->unit_id : (new Department())->find($lesson->department_id)?->unit_id;
             if (!is_null($user->unit_id) && $user->unit_id == $lessonUnitId) {
                 return true;
             }
-        }
-
-        // Akademisyen kendi dersini güncelleyebilir (bazı alanlar kısıtlı olabilir ama yetki var)
-        if ($user->id === $lesson->lecturer?->id) {
-            return true;
         }
 
         // Bölüm başkanı kendi bölümünün derslerini güncelleyebilir

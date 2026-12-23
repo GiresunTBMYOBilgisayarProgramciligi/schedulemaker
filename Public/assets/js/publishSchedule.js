@@ -260,8 +260,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
                         const isPublishAction = action === 'publish' || (response.action && response.action === 'publish');
                         const isTestMode = response.is_test_mode === true || (response.is_test_mode !== false && document.querySelector('.app-main')?.getAttribute('data-is-test-mode') === 'true');
-                        const testMailInfoHtml = (isPublishAction && isTestMode)
-                            ? `<div class="mt-3 text-muted small">Gönderilen veya yakalanan e-postaları <a href="/mail_log.html" target="_blank" class="fw-bold text-decoration-underline">Test Mail Logları</a> sayfasından inceleyebilirsiniz.</div>`
+                        const mailLogUrl = document.querySelector('.app-main')?.getAttribute('data-mail-log-url');
+                        const testMailInfoHtml = (isPublishAction && isTestMode && mailLogUrl)
+                            ? `<div class="mt-3 text-muted small">Gönderilen veya yakalanan e-postaları <a href="${mailLogUrl}" target="_blank" class="fw-bold text-decoration-underline">Test Mail Logları</a> sayfasından inceleyebilirsiniz.</div>`
                             : '';
 
                         const successModal = new Modal();

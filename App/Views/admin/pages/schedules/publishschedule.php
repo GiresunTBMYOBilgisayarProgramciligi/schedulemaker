@@ -13,9 +13,10 @@ use function App\Helpers\getSettingValue;
 
 $mailDriver = getSettingValue('mail_driver', 'mail', 'log');
 $isTestMode = ($mailDriver !== 'smtp');
+$canViewMailLog = $isTestMode && \App\Core\Gate::allowsRole('admin');
 ?>
 <!--begin::App Main-->
-<main class="app-main" data-is-test-mode="<?= $isTestMode ? 'true' : 'false' ?>">
+<main class="app-main" data-is-test-mode="<?= $isTestMode ? 'true' : 'false' ?>" data-mail-log-url="<?= $canViewMailLog ? '/admin/maillog' : '' ?>">
     <!--begin::App Content Header-->
     <div class="app-content-header">
         <!--begin::Container-->
@@ -24,8 +25,8 @@ $isTestMode = ($mailDriver !== 'smtp');
             <div class="row">
                 <div class="col-sm-6 d-flex align-items-center">
                     <h3 class="mb-0 me-3"><?= e($page_title) ?></h3>
-                    <?php if ($isTestMode): ?>
-                        <a href="/mail_log.html" target="_blank" class="btn btn-outline-info btn-sm shadow-sm" title="Gönderilen test maillerini görüntüle">
+                    <?php if ($canViewMailLog): ?>
+                        <a href="/admin/maillog" target="_blank" class="btn btn-outline-info btn-sm shadow-sm" title="Gönderilen test maillerini görüntüle">
                             <i class="bi bi-envelope-paper"></i> Test Mail Logları
                         </a>
                     <?php endif; ?>

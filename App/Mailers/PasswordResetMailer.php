@@ -5,7 +5,7 @@ namespace App\Mailers;
 use App\Core\Mailer;
 use App\Core\View;
 use App\Models\User;
-use function App\Helpers\getSettingValue;
+use function App\Helpers\appUrl;
 
 class PasswordResetMailer extends Mailer
 {
@@ -23,7 +23,7 @@ class PasswordResetMailer extends Mailer
             $this->mailer->addAddress($user->mail, $user->getFullName());
             $this->mailer->Subject = 'Şifre Sıfırlama İsteği';
 
-            $resetLink = $this->getAppUrl() . "/auth/resetpassword?token=" . urlencode($token) . "&email=" . urlencode($user->mail);
+            $resetLink = appUrl() . "/auth/resetpassword?token=" . urlencode($token) . "&email=" . urlencode($user->mail);
             $body = View::renderEmail('password_reset', [
                 'user'      => $user,
                 'resetLink' => $resetLink
@@ -49,7 +49,7 @@ class PasswordResetMailer extends Mailer
             $this->mailer->addAddress($user->mail, $user->getFullName());
             $this->mailer->Subject = 'Hesabınız Oluşturuldu - Şifrenizi Belirleyin';
 
-            $appUrl = $this->getAppUrl();
+            $appUrl = appUrl();
             $setupLink = $appUrl . "/auth/resetpassword?token=" . urlencode($token) . "&email=" . urlencode($user->mail) . "&setup=1";
             $this->mailer->Body = View::renderEmail('account_setup', [
                 'user'      => $user,
@@ -62,24 +62,5 @@ class PasswordResetMailer extends Mailer
         } catch (\Throwable $e) {
             return false;
         }
-    }
-
-    /**
-     * Geçerli uygulamanın kök URL'sini döndürür.
-     */
-    private function getAppUrl(): string
-    {
-        // Host başlığı zehirlenmesine karşı önce yapılandırılmış URL kullanılır (ayarlar > genel > app_url);
-        // tanımlı değilse isteğin host başlığına düşülür.
-        $configured = trim((string) getSettingValue('app_url', 'general', ''));
-        if ($configured !== '') {
-            return rtrim($configured, '/');
-        }
-
-        $port = $_SERVER['SERVER_PORT'] ?? null;
-        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || $port == 443;
-        $protocol = $isHttps ? "https://" : "http://";
-        $domainName = $_SERVER['HTTP_HOST'] ?? 'localhost';
-        return $protocol . $domainName;
     }
 }

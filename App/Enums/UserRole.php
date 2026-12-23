@@ -3,6 +3,7 @@
 namespace App\Enums;
 
 use App\Core\Gate;
+use App\Models\User as UserModel;
 
 /**
  * Kullanıcı rollerini temsil eden Backed Enum.
@@ -39,24 +40,25 @@ enum UserRole: string
     }
 
     /**
-     * Oturum açmış kullanıcının yetkisine göre atanabilir rolleri döndürür.
+     * Kullanıcının (verilmezse oturum açmış kullanıcının) atayabileceği rolleri döndürür.
+     * Hem formlardaki seçenekler hem de sunucu tarafındaki denetim (UserPolicy::assign_role) bu listeyi kullanır.
      * @return array<self>
      */
-    public static function getAssignableRoles(): array
+    public static function getAssignableRoles(?UserModel $user = null): array
     {
         $roles = [self::User, self::Lecturer, self::ResearchAssistant];
         
-        if (Gate::allowsRole("admin")) {
+        if (Gate::hasRole($user, "admin")) {
             $roles = array_merge(
                 $roles,
                 [self::DepartmentHead, self::PayrollOfficer, self::Secretary, self::SubManager, self::Manager, self::Admin]
             );
-        } elseif (Gate::allowsRole("manager")) {
+        } elseif (Gate::hasRole($user, "manager")) {
             $roles = array_merge(
                 $roles,
                 [self::DepartmentHead, self::PayrollOfficer, self::Secretary, self::SubManager, self::Manager]
             );
-        } elseif (Gate::allowsRole("submanager")) {
+        } elseif (Gate::hasRole($user, "submanager")) {
             $roles = array_merge(
                 $roles,
                 [self::DepartmentHead, self::PayrollOfficer, self::Secretary]
@@ -64,32 +66,6 @@ enum UserRole: string
         }
         
         return $roles;
-    }
-
-    /**
-     * Rol yetki seviyesi (büyük = üst). Rol atama/düzenleme sınırlaması için kullanılır.
-     */
-    public function rank(): int
-    {
-        return match ($this) {
-            self::Admin => 100,
-            self::Manager => 80,
-            self::SubManager => 60,
-            self::DepartmentHead => 40,
-            default => 10,
-        };
-    }
-
-    /**
-     * String/enum/null rolün yetki seviyesini döndürür (bilinmeyen = en düşük).
-     */
-    public static function rankOf(string|self|null $role): int
-    {
-        if ($role instanceof self) {
-            return $role->rank();
-        }
-        $enum = $role !== null ? self::tryFrom($role) : null;
-        return $enum?->rank() ?? 10;
     }
 
     public function isAcademic(): bool

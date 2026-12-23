@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Core\Controller;
 use App\Models\Setting;
 use App\Core\Gate;
+use App\Core\Mailer;
 use App\Validators\SettingsValidator;
 use App\Services\SettingsService;
 use App\Services\MailQueueService;
@@ -33,6 +34,13 @@ class SettingsController extends Controller
     {
         Gate::authorizeRole("submanager", false, "Bu işlemi yapmak için yetkiniz yok");
         $settingsData = (new SettingsValidator())->getDTO($requestData);
+
+        // Şifre sıfırlama bağlantıları bu adrese gider; değiştirebilen, herkesin bağlantısını ele geçirebilir
+        foreach ($settingsData as $setting) {
+            if ($setting->group === 'general' && strtolower((string) $setting->key) === 'app_url') {
+                Gate::authorizeRole("admin", false, "Site adresini yalnızca yönetici değiştirebilir.");
+            }
+        }
 
         (new SettingsService())->saveMultipleSettings($settingsData);
 
@@ -76,10 +84,12 @@ class SettingsController extends Controller
      */
     public function clearMailLogs(): array
     {
-        Gate::authorizeRole("submanager", false, "Bu işlemi yapmak için yetkiniz yok");
-        $logFilePath = dirname(__DIR__, 2) . '/Public/mail_log.html';
-        if (file_exists($logFilePath)) {
-            @unlink($logFilePath);
+        Gate::authorizeRole("admin", false, "Mail loglarını temizleme yetkiniz yok");
+        // Eski sürümün web kökünde bıraktığı dosya da kaldırılır
+        foreach ([Mailer::mailLogPath(), dirname(__DIR__, 2) . '/Public/mail_log.html'] as $logFilePath) {
+            if (file_exists($logFilePath)) {
+                @unlink($logFilePath);
+            }
         }
         return [
             'status' => 'success',

@@ -4,7 +4,7 @@ namespace App\Mailers;
 
 use App\Core\Mailer;
 use App\Core\View;
-use function App\Helpers\getSettingValue;
+use function App\Helpers\appUrl;
 use App\Models\Department;
 use App\Models\Lesson;
 use App\Models\LessonAssignment;
@@ -41,7 +41,7 @@ class ScheduleMailer extends Mailer
             $body = View::renderEmail('schedule_changes', [
                 'lecturer' => $lecturer,
                 'changes'  => $changes,
-                'appUrl'   => $this->getAppUrl()
+                'appUrl'   => appUrl()
             ]);
 
             $this->mailer->Body = $body;
@@ -116,7 +116,7 @@ class ScheduleMailer extends Mailer
                 'unitName'       => $scopeInfo['unitName'] ?? null,
                 'departmentName' => $scopeInfo['departmentName'] ?? null,
                 'programName'    => $scopeInfo['programName'] ?? null,
-                'appUrl'         => $this->getAppUrl()
+                'appUrl'         => appUrl()
             ]);
 
             $this->mailer->Body = $body;
@@ -182,7 +182,7 @@ class ScheduleMailer extends Mailer
                 'programName'        => $programName,
                 'lessonNames'        => $lessonNames,
                 'ownAffiliationName' => $ownAffiliationName,
-                'appUrl'             => $this->getAppUrl()
+                'appUrl'             => appUrl()
             ]);
 
             $this->mailer->Body = $body;
@@ -254,7 +254,7 @@ class ScheduleMailer extends Mailer
                 'unitName'       => $scopeInfo['unitName'] ?? null,
                 'departmentName' => $scopeInfo['departmentName'] ?? null,
                 'programName'    => $scopeInfo['programName'] ?? null,
-                'appUrl'         => $this->getAppUrl()
+                'appUrl'         => appUrl()
             ]);
 
             return $this->enqueueForLecturer($lecturer, $subject, $body, $attachments);
@@ -314,7 +314,7 @@ class ScheduleMailer extends Mailer
                 'programName'        => $programName,
                 'lessonNames'        => $lessonNames,
                 'ownAffiliationName' => $ownAffiliationName,
-                'appUrl'             => $this->getAppUrl()
+                'appUrl'             => appUrl()
             ]);
 
             return $this->enqueueForLecturer($lecturer, $subject, $body);
@@ -362,7 +362,7 @@ class ScheduleMailer extends Mailer
                 'unitName'       => $unitName,
                 'departmentName' => $departmentName,
                 'programName'    => $programName,
-                'appUrl'         => $this->getAppUrl()
+                'appUrl'         => appUrl()
             ]);
 
             return $this->enqueueForLecturer($lecturer, $subject, $body);
@@ -459,19 +459,5 @@ class ScheduleMailer extends Mailer
             'departmentName' => !empty($departments) ? implode(', ', array_unique($departments)) : null,
             'programName'    => !empty($programs) ? implode(', ', array_unique($programs)) : null,
         ];
-    }
-
-    private function getAppUrl(): string
-    {
-        // Host başlığı zehirlenmesine karşı önce yapılandırılmış URL kullanılır (ayarlar > genel > app_url);
-        // tanımlı değilse isteğin host başlığına düşülür.
-        $configured = trim((string) getSettingValue('app_url', 'general', ''));
-        if ($configured !== '') {
-            return rtrim($configured, '/');
-        }
-
-        $protocol = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http";
-        $domain = $_SERVER['HTTP_HOST'] ?? 'localhost';
-        return $protocol . "://" . $domain;
     }
 }

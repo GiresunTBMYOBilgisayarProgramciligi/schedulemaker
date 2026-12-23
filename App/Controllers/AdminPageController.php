@@ -4,7 +4,10 @@ namespace App\Controllers;
 
 use App\Core\Controller;
 use App\Core\AssetManager;
+use App\Core\Csrf;
 use App\Core\Gate;
+use App\Core\Mailer;
+use App\Core\View;
 use App\Exceptions\AuthorizationException;
 use App\Middlewares\AuthMiddleware;
 use App\Models\Classroom;
@@ -1212,6 +1215,23 @@ class AdminPageController extends Controller
             "users"      => (new UserRepository())->getAllUsersWithDetails(),
             "units"      => (new UnitRepository())->getAuthorized('view')
         ];
+    }
+
+    /**
+     * Simülasyon modunda yakalanan e-postaların sayfası. Şifre sıfırlama bağlantıları da içerdiğinden yalnızca admin görür.
+     */
+    public function getMailLogHtml(): string
+    {
+        Gate::authorizeRole("admin", false, "Mail loglarına erişim yetkiniz yok");
+        $path = Mailer::mailLogPath();
+        $html = is_file($path) ? (string) file_get_contents($path) : '';
+        if ($html === '') {
+            $html = View::renderEmail('simulation/mail_log_page');
+        }
+
+        // Dosya oturumdan bağımsız üretildiği için "Temizle" düğmesinin CSRF belirteci gösterim anında eklenir
+        $meta = '<meta name="csrf-token" content="' . htmlspecialchars(Csrf::getToken(), ENT_QUOTES) . '">';
+        return preg_replace('/<head>/', '<head>' . "\n    " . $meta, $html, 1);
     }
 
     public function getLogsPageData(AssetManager $assetManager, array $requestData = []): array

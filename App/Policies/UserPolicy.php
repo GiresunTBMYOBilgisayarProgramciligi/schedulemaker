@@ -2,6 +2,8 @@
 
 namespace App\Policies;
 
+use App\Core\Gate;
+use App\Models\Department;
 use App\Models\User;
 use App\Enums\PermissionType;
 use App\Enums\UserRole;
@@ -92,27 +94,61 @@ class UserPolicy extends BasePolicy
     }
 
     /**
+     * Verilen rolü atama yetkisi. Kullanıcı yalnızca formda kendisine sunulan rolleri atayabilir.
+     */
+    public function assign_role(User $user, $model = null, UserRole|string|null $role = null): bool
+    {
+        $role = is_string($role) ? UserRole::tryFrom($role) : $role;
+        return $role !== null && in_array($role, UserRole::getAssignableRoles($user), true);
+    }
+
+    /**
+     * Rol hiyerarşisine göre hedef kullanıcıyı yönetebilir mi? Kendi kaydı, aynı/alt seviyedeki ve
+     * rolünü atayabildiği kullanıcılar yönetilebilir; üst yetkidekiler yönetilemez.
+     */
+    public function manage_role(User $user, User $targetUser): bool
+    {
+        return (int) $user->id === (int) $targetUser->id
+            || Gate::roleLevel($targetUser->role) <= Gate::roleLevel($user->role)
+            || $this->assign_role($user, null, $targetUser->role);
+    }
+
+    /**
      * Yeni kullanıcı ekleme yetkisi
+     *
+     * @param \App\DTOs\UserDTO|null $userData Eklenecek kullanıcı; verilmezse genel ekleme yetkisi sorulur
      */
     public function create(User $user, $model = null, $userData = null): bool
     {
+        if (isset($userData->role) && !$this->assign_role($user, null, $userData->role)) {
+            return false;
+        }
+
+        // UserDTO alanları camelCase'tir (unitId, departmentId, programId)
+        $unitId = $userData->unitId ?? null;
+        $departmentId = $userData->departmentId ?? null;
+        $programId = $userData->programId ?? null;
+
         if ($user->role === 'manager' || $user->role === 'submanager') {
-            if (isset($userData->unit_id)) {
-                return !is_null($user->unit_id) && $user->unit_id == $userData->unit_id;
+            if (is_null($user->unit_id)) {
+                return false;
             }
-            return !is_null($user->unit_id);
+            if ($departmentId && (new Department())->find($departmentId)?->unit_id != $user->unit_id) {
+                return false;
+            }
+            return !$unitId || $user->unit_id == $unitId;
         }
 
-        if ($user->role === 'department_head' && isset($userData->department_id)) {
-             return $user->department_id == $userData->department_id;
+        if ($user->role === 'department_head' && $departmentId) {
+             return $user->department_id == $departmentId;
         }
 
-        if (isset($userData->department_id) || isset($userData->program_id) || isset($userData->unit_id)) {
+        if ($departmentId || $programId || $unitId) {
             // Kullanıcıları yönetme özel yetkisi (Birim, Bölüm veya Program bazında)
             return $this->hasCascadePermission($user, PermissionType::MANAGE_USERS->value, null, [
-                'unit_id' => $userData->unit_id ?? null,
-                'department_id' => $userData->department_id ?? null,
-                'program_id' => $userData->program_id ?? null
+                'unit_id' => $unitId,
+                'department_id' => $departmentId,
+                'program_id' => $programId
             ]);
         }
 
@@ -124,6 +160,10 @@ class UserPolicy extends BasePolicy
      */
     public function update(User $user, User $targetUser): bool
     {
+        if (!$this->manage_role($user, $targetUser)) {
+            return false;
+        }
+
         if ($user->role === 'manager' || $user->role === 'submanager') {
             if (!is_null($user->unit_id)) {
                 if ($user->unit_id == $targetUser->unit_id) return true;
@@ -159,6 +199,10 @@ class UserPolicy extends BasePolicy
      */
     public function delete(User $user, User $targetUser): bool
     {
+        if (!$this->manage_role($user, $targetUser)) {
+            return false;
+        }
+
         if ($user->role === 'manager' || $user->role === 'submanager') {
             if (!is_null($user->unit_id)) {
                 if ($user->unit_id == $targetUser->unit_id) return true;

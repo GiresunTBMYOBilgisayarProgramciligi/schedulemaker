@@ -14,6 +14,8 @@ use function App\Helpers\getSemesterNumbers;
 use function App\Helpers\getSettingValue;
 use App\Validators\Schedule\ScheduleViewFilterValidator;
 use App\DTOs\ScheduleFilterDTO;
+use App\DTOs\ScheduleItemDTO;
+use App\Repositories\LessonAssignmentRepository;
 use App\DTOs\ScheduleExportOptionsDTO;
 use App\Services\Schedule\LessonScheduleService;
 use App\Services\Schedule\ExamScheduleService;
@@ -302,46 +304,67 @@ class ScheduleController extends Controller
     
     /**
      * Gelen DTO'lar için yetki kontrolü yapar. Hoca programıysa ek olarak dersin yetkisini kontrol eder.
-     * @param array $dtos
+     *
+     * İstemcinin gönderdiği schedule_id tek başına güvenilir değildir: silme/taşıma öğenin id'siyle yapıldığından,
+     * var olan öğelerde öğenin veritabanındaki gerçek programı ve dersleri de denetlenir.
+     *
+     * @param ScheduleItemDTO[] $dtos
+     * @throws AuthorizationException|Exception
      */
     private function authorizeScheduleItemChanges(array $dtos): void
     {
-        if (empty($dtos)) return;
-
-        $scheduleCache = [];
-        $checkedLessons = [];
+        $schedules = [];
+        $lessonIds = [];
 
         foreach ($dtos as $dto) {
-            $scheduleId = $dto->scheduleId;
+            $item = $dto->id ? (new ScheduleItem())->find($dto->id) : null;
+            $rows = array_merge($dto->data ?? [], $item?->data ?? []);
 
-            // Her farklı takvim (ilk öğe değil) gerçek kaydından yüklenip yetkilendirilir
-            if (!array_key_exists($scheduleId, $scheduleCache)) {
-                $scheduleCache[$scheduleId] = (new ScheduleRepository())->find($scheduleId);
-                if ($scheduleCache[$scheduleId]) {
-                    Gate::authorize(PermissionType::UPDATE->value, clone $scheduleCache[$scheduleId]);
+            foreach (array_filter([$dto->scheduleId, $item?->schedule_id], fn($id) => $id !== null) as $scheduleId) {
+                $scheduleId = (int) $scheduleId;
+                if (!isset($schedules[$scheduleId])) {
+                    $schedules[$scheduleId] = (new ScheduleRepository())->find($scheduleId)
+                        ?: throw new Exception("Program bulunamadı");
+                    Gate::authorize(PermissionType::UPDATE->value, clone $schedules[$scheduleId]);
                 }
-            }
-
-            $schedule = $scheduleCache[$scheduleId];
-            if (!$schedule || $schedule->owner_type !== OwnerType::USER->value) {
-                continue;
-            }
-
-            // Hoca programına eklenen her dersin yetkisi ayrıca kontrol edilir; ders kimliği DTO'nun
-            // data dizisindedir (ScheduleItemDTO'da lesson_id diye bir alan yoktur).
-            foreach (($dto->data ?? []) as $row) {
-                $lessonId = is_array($row) ? ($row['lesson_id'] ?? null) : null;
-                if (empty($lessonId) || in_array($lessonId, $checkedLessons, true)) {
-                    continue;
+                foreach ($rows as $row) {
+                    if (is_array($row) && !empty($row['lesson_id'])) {
+                        $lessonIds[$scheduleId][(int) $row['lesson_id']] = true;
+                    }
                 }
-                $lessonSchedule = clone $schedule;
-                $lessonSchedule->owner_type = OwnerType::LESSON->value;
-                $lessonSchedule->owner_id = $lessonId;
-
-                Gate::authorize(PermissionType::UPDATE->value, clone $lessonSchedule);
-                $checkedLessons[] = $lessonId;
             }
         }
+
+        foreach ($lessonIds as $scheduleId => $ids) {
+            if ($schedules[$scheduleId]->owner_type === OwnerType::USER->value) {
+                foreach (array_keys($ids) as $lessonId) {
+                    $this->authorizeLessonInUserSchedule($schedules[$scheduleId], $lessonId);
+                }
+            }
+        }
+    }
+
+    /**
+     * Hoca programındaki bir ders üzerinde değişiklik yetkisi: dersin programını yönetebilenler ya da
+     * programın sahibi olup o dönem dersi veren hoca.
+     *
+     * @throws AuthorizationException
+     */
+    private function authorizeLessonInUserSchedule(Schedule $schedule, int $lessonId): void
+    {
+        $userId = (int) AuthMiddleware::user()?->id;
+        if ($userId && (int) $schedule->owner_id === $userId) {
+            $assignment = (new LessonAssignmentRepository())
+                ->findByLessonAndPeriod($lessonId, (string) $schedule->semester, (string) $schedule->academic_year);
+            if ($assignment && (int) $assignment->lecturer_id === $userId) {
+                return;
+            }
+        }
+
+        $lessonSchedule = clone $schedule;
+        $lessonSchedule->owner_type = OwnerType::LESSON->value;
+        $lessonSchedule->owner_id = $lessonId;
+        Gate::authorize(PermissionType::UPDATE->value, $lessonSchedule);
     }
 
     /**

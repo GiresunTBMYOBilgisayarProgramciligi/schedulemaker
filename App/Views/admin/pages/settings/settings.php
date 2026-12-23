@@ -99,6 +99,21 @@ use function App\Helpers\e;
                                                             </select>
                                                         </div>
                                                     </div>
+                                                    <?php if (\App\Core\Gate::allowsRole('admin')): ?>
+                                                    <div class="col-md-6">
+                                                        <?php $appUrlSaved = !empty($settings['general']['app_url']); ?>
+                                                        <label class="col-form-label" for="settings[general][app_url][value]">Site Adresi</label>
+                                                        <input type="hidden" name="settings[general][app_url][type]" value="string">
+                                                        <input type="url" class="form-control" id="settings[general][app_url][value]"
+                                                            name="settings[general][app_url][value]" placeholder="https://ornek.edu.tr"
+                                                            value="<?= e(\App\Helpers\appUrl()) ?>">
+                                                        <div class="form-text <?= $appUrlSaved ? '' : 'text-danger' ?>">
+                                                            <?= $appUrlSaved
+                                                                ? 'E-postalardaki bağlantılar bu adresle oluşturulur.'
+                                                                : 'Henüz kaydedilmedi. Güvenlik için adresi doğrulayıp Kaydet düğmesine basın; e-postalardaki şifre bağlantıları bu adresle oluşturulur.' ?>
+                                                        </div>
+                                                    </div>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <div class="text-end mt-3">
                                                     <button type="submit" class="btn btn-primary">Kaydet</button>
@@ -394,9 +409,9 @@ use function App\Helpers\e;
                                                     <a href="/admin/mailqueue" class="btn btn-primary btn-sm">
                                                         <i class="bi bi-envelope-paper me-1"></i> E-posta Kuyruğu & Crontab
                                                     </a>
-                                                    <?php if ($isTestMailMode): ?>
-                                                    <a href="/mail_log.html" target="_blank" class="btn btn-outline-primary btn-sm">
-                                                        <i class="bi bi-file-earmark-text"></i> Simülasyon Logları (/mail_log.html)
+                                                    <?php if ($isTestMailMode && \App\Core\Gate::allowsRole('admin')): ?>
+                                                    <a href="/admin/maillog" target="_blank" class="btn btn-outline-primary btn-sm">
+                                                        <i class="bi bi-file-earmark-text"></i> Simülasyon Logları
                                                     </a>
                                                     <?php endif; ?>
                                                 </div>
@@ -408,14 +423,14 @@ use function App\Helpers\e;
                                                         <input type="hidden" name="settings[mail][mail_driver][type]" value="string">
                                                         <select class="form-select border-primary" id="settings[mail][mail_driver][value]" name="settings[mail][mail_driver][value]">
                                                             <option value="log" <?= (@$settings['mail']['mail_driver'] !== 'smtp') ? 'selected' : '' ?>>
-                                                                🧪 Simülasyon / Test Modu (E-postaları gönderme, /mail_log.html dosyasına kaydet)
+                                                                🧪 Simülasyon / Test Modu (E-postaları gönderme, simülasyon loguna kaydet)
                                                             </option>
                                                             <option value="smtp" <?= (@$settings['mail']['mail_driver'] === 'smtp') ? 'selected' : '' ?>>
                                                                 🚀 Canlı Mod (Gerçek SMTP sunucusu ile kullanıcılara e-posta gönder)
                                                             </option>
                                                         </select>
                                                         <div class="form-text">
-                                                            Test modunda kullanıcılar rahatsız edilmez; oluşturulan tüm e-postalar ve ekleri web üzerinden incelenmek üzere <code>Public/mail_log.html</code> dosyasına kaydedilir.
+                                                            Test modunda kullanıcılar rahatsız edilmez; oluşturulan tüm e-postalar ve ekleri simülasyon loguna kaydedilir. Logu yalnızca yöneticiler görebilir.
                                                         </div>
                                                     </div>
                                                 </div>

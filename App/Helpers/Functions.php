@@ -76,6 +76,26 @@ function getSettingValue($key = null, $group = "general", $default = null)
 }
 
 /**
+ * Uygulamanın dışarıdan erişilen adresi (sonunda / olmadan). E-postalardaki bağlantılarda kullanılır.
+ * Host başlığı istemci tarafından değiştirilebildiği için ayarlardaki adres (general.app_url) esastır;
+ * yalnızca ayar henüz kaydedilmemişse isteğin host bilgisine düşülür.
+ */
+function appUrl(): string
+{
+    $configured = rtrim(trim((string) getSettingValue('app_url', 'general', '')), '/');
+    if ($configured !== '') {
+        return $configured;
+    }
+
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || ($_SERVER['SERVER_PORT'] ?? null) == 443;
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+    if (!preg_match('/^(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::\d+)?$/i', $host)) {
+        $host = 'localhost';
+    }
+    return ($isHttps ? 'https://' : 'http://') . $host;
+}
+
+/**
  * Akademik yılı sistemde (veritabanı ve ayarlarda) kullanılan "2026 - 2027" biçimine çevirir.
  * "2026-2027", "2026 - 2027", "2026/2027", "2026_2027" ve yalnızca başlangıç yılı ("2026") kabul edilir.
  * Geçersiz değerde (ikinci yıl başlangıç yılının bir fazlası değilse dahil) null döner.

@@ -307,6 +307,14 @@ class AdminRouter extends Router
         $this->callView("admin/settings/logs");
     }
 
+    public function mailLogAction(): void
+    {
+        $html = $this->pageController->getMailLogHtml();
+        header('Content-Type: text/html; charset=UTF-8');
+        header('Cache-Control: no-store');
+        echo $html;
+    }
+
     public function mailQueueAction()
     {
         $this->view_data = array_merge($this->view_data, $this->pageController->getMailQueuePageData($this->currentUser, $this->assetManager));

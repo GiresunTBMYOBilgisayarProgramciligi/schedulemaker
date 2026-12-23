@@ -32,6 +32,7 @@ use App\Repositories\LessonAssignmentRepository;
 use App\Repositories\LessonCombinationRepository;
 use App\Models\LessonCombination;
 use App\Core\Gate;
+use App\Exceptions\AuthorizationException;
 use App\DTOs\LessonDTO;
 use App\DTOs\BulkDeleteDTO;
 use App\DTOs\BulkUpdateDTO;
@@ -131,9 +132,15 @@ class LessonService extends BaseService
             throw new Exception("Güncellenecek ders bulunamadı.");
         }
 
-        if ($isLecturerOwnLesson) {
-            Gate::authorize(PermissionType::UPDATE->value, $lessonFromDb, "Ders güncelleme yetkiniz yok");
+        Gate::authorize(PermissionType::UPDATE->value, $lessonFromDb, "Ders güncelleme yetkiniz yok");
 
+        // Güncelleme yetkisi yalnızca dersin hocası olmaktan geliyorsa kısıtlı yol uygulanır
+        if (!$isLecturerOwnLesson && !Gate::check('edit_details', $lessonFromDb)) {
+            $this->assertOnlyOwnLessonFieldsChanged($lessonFromDb, $dto);
+            $isLecturerOwnLesson = true;
+        }
+
+        if ($isLecturerOwnLesson) {
             $lessonFromDb->size = (int) ($dto->size ?? $lessonFromDb->size ?? 0);
             if ($dto->classroom_type !== null) {
                 $lessonFromDb->classroom_type = (int) $dto->classroom_type;
@@ -141,8 +148,6 @@ class LessonService extends BaseService
 
             return $this->updateLesson($lessonFromDb);
         } else {
-            Gate::authorize(PermissionType::UPDATE->value, $lessonFromDb, "Ders güncelleme yetkiniz yok");
-
             // program_id değişiyorsa, hedef programda aynı code+group_no kombinasyonu var mı kontrol et
             if (!empty($dto->program_id) && $dto->program_id !== $lessonFromDb->program_id) {
                 $targetCode    = $dto->code ?? $lessonFromDb->code;
@@ -201,6 +206,33 @@ class LessonService extends BaseService
     }
 
 
+
+    /**
+     * Hocanın kendi dersinde mevcut ve derslik türü dışında bir alanı değiştirmek istemediğini doğrular.
+     * İsteği sessizce yok saymak yerine hata verilir; aksi halde kaydedilmeyen değişiklik "başarılı" görünür.
+     *
+     * @throws AuthorizationException
+     */
+    private function assertOnlyOwnLessonFieldsChanged(Lesson $lesson, LessonDTO $dto): void
+    {
+        $changed = false;
+        foreach (['code', 'group_no', 'name', 'hours', 'type', 'semester_no', 'department_id', 'program_id', 'building_id'] as $field) {
+            $changed = $changed || ($dto->$field !== null && $dto->$field != $lesson->$field);
+        }
+
+        if (!$changed && (!empty($dto->lecturer_id) || $dto->unassign_lecturer)) {
+            $currentLecturerId = (int) (new LessonAssignmentRepository())->findByLessonAndPeriod(
+                (int) $lesson->id,
+                $dto->semester ?? getSettingValue('semester'),
+                $dto->academic_year ?? getSettingValue('academic_year')
+            )?->lecturer_id;
+            $changed = (int) $dto->lecturer_id !== $currentLecturerId;
+        }
+
+        if ($changed) {
+            throw new AuthorizationException("Kendi dersinizde yalnızca mevcut ve derslik türünü değiştirebilirsiniz.");
+        }
+    }
 
     /**
      * Mevcut dersi günceller.

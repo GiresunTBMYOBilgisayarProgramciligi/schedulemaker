@@ -33,7 +33,10 @@
             try {
                 const res = await fetch('/ajax/clearMailLogs', {
                     method: 'POST',
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? ''
+                    }
                 });
                 const data = await res.json();
                 if (data.status === 'success') {

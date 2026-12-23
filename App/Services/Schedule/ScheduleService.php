@@ -723,20 +723,32 @@ class ScheduleService extends BaseService
             'owner_id' => $ownerId
         ]));
 
-        // Ders/program kaynağı silinince bağlı tüm kayıtlar (kaskad) kaldırılır; gözetmen (user) ve derslik
-        // kaynağında ise yalnızca o kaynağın kaydı silinir, aksi halde bağlı olduğu sınav tümden silinirdi.
-        $cascade = in_array($ownerType, [OwnerType::LESSON->value, OwnerType::PROGRAM->value], true);
+        // Silinen kaynağın ders programı kayıtları bağlı (kardeş) kayıtlarıyla birlikte kaldırılır. Sınavlarda ise
+        // gözetmen/derslik sınavın yalnızca bir parçasıdır: kendi kaydı silinir, sınav korunur.
+        $isExamResource = in_array($ownerType, [OwnerType::USER->value, OwnerType::CLASSROOM->value], true);
         foreach ($schedules as $schedule) {
+            $cascade = !($isExamResource && ExamType::isExamType((string) $schedule->type));
             $items = (new ScheduleItem())->get()->where(['schedule_id' => $schedule->id])->all();
             foreach ($items as $item) {
                 if ($cascade) {
                     // deleteScheduleItems sibling'leri de bulup siler
-                    $this->deleteScheduleItems([ScheduleItemDTO::fromArray($item->getArray())], false);
+                    $result = $this->deleteScheduleItems([ScheduleItemDTO::fromArray($item->getArray())], false);
+                    // Sınav silme hatayı istisna yerine sonuçla bildirir; yok sayılırsa bağlı kayıtlar sahipsiz kalır
+                    if (!$result->success) {
+                        throw new Exception(implode(' ', $result->errors) ?: 'Program kayıtları temizlenemedi.');
+                    }
                 } else {
                     $item->delete();
                 }
             }
             $schedule->delete();
+        }
+
+        if ($isExamResource && empty($filters)) {
+            $affected = $this->itemRepo->purgeExamResourceReferences($ownerType, $ownerId);
+            if (!empty($affected)) {
+                $this->touchSchedules($affected);
+            }
         }
 
         $this->logger->debug("wipeResourceSchedules COMPLETED for $ownerType ID: $ownerId", $this->logContext());

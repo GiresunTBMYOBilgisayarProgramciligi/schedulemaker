@@ -505,9 +505,6 @@ class UserService extends BaseService
         $success = [];
         $failed = [];
 
-        $caller = \App\Middlewares\AuthMiddleware::user();
-        $callerRank = UserRole::rankOf($caller?->role);
-
         foreach ($dto->ids as $id) {
             try {
                 $user = clone (new User())->find($id);
@@ -521,20 +518,13 @@ class UserService extends BaseService
                     continue;
                 }
 
-                // Üst yetkideki kullanıcı toplu güncellemeyle düzenlenemez
-                if ((int) ($caller?->id) !== (int) $id && UserRole::rankOf($user->role) > $callerRank) {
-                    $failed[$id] = "Sizden üst yetkideki bir kullanıcıyı düzenleyemezsiniz.";
-                    continue;
-                }
-
                 if (array_key_exists('role', $dto->fields)) {
                     if (!Gate::allowsRole('submanager')) {
                         $failed[$id] = "Kullanıcı rolünü değiştirme yetkiniz yok.";
                         continue;
                     }
-                    // Kendi seviyesinin üzerinde rol atanamaz
-                    if (UserRole::rankOf($dto->fields['role'] ?? null) > $callerRank) {
-                        $failed[$id] = "Kendi yetki seviyenizin üzerinde bir rol atayamazsınız.";
+                    if ($dto->fields['role'] !== $user->role && !Gate::check('assign_role', User::class, $dto->fields['role'])) {
+                        $failed[$id] = "Bu rolü atama yetkiniz yok.";
                         continue;
                     }
                 }

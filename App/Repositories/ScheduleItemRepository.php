@@ -2,6 +2,8 @@
 
 namespace App\Repositories;
 
+use App\Enums\ExamType;
+use App\Enums\OwnerType;
 use App\Models\ScheduleItem;
 use Exception;
 
@@ -13,6 +15,108 @@ use Exception;
 class ScheduleItemRepository extends BaseRepository
 {
     protected string $modelClass = ScheduleItem::class;
+
+    /**
+     * Silinen hoca/gözetmen veya dersliği, geride kalan sınav kayıtlarından (data ve detail) çıkarır; sınavın kendisi
+     * korunur. Silinmiş kayda referans kalırsa ScheduleItem::getSlotDatas istisna fırlatır ve program açılmaz.
+     *
+     * @param string $ownerType 'user' | 'classroom'
+     * @return int[] Güncellenen öğelerin bağlı olduğu program (schedule) id'leri
+     */
+    public function purgeExamResourceReferences(string $ownerType, int $resourceId): array
+    {
+        $isUser = $ownerType === OwnerType::USER->value;
+        $dataKey = $isUser ? 'lecturer_id' : 'classroom_id';
+        // detail içinde gözetmen observers[].id ya da (eski kayıtlarda) observer_id olarak geçer
+        $detailKeys = $isUser ? ['id', 'observer_id'] : ['classroom_id'];
+
+        // Ön eleme: id, serialize edilmiş veride string ("12") ya da int (i:12;) olabilir
+        $likes = [];
+        $params = [];
+        foreach (array_merge([['data', $dataKey]], array_map(fn($key) => ['detail', $key], $detailKeys)) as [$column, $key]) {
+            foreach (['s:' . strlen((string) $resourceId) . ':"' . $resourceId . '";', 'i:' . $resourceId . ';'] as $value) {
+                $likes[] = "si.$column LIKE ?";
+                $params[] = '%"' . $key . '";' . $value . '%';
+            }
+        }
+        $types = ExamType::values();
+        $stmt = $this->db->prepare(
+            'SELECT si.id, si.schedule_id, si.data, si.detail, s.owner_type FROM schedule_items si
+             JOIN schedules s ON s.id = si.schedule_id
+             WHERE s.type IN (' . implode(',', array_fill(0, count($types), '?')) . ') AND (' . implode(' OR ', $likes) . ')'
+        );
+        $stmt->execute(array_merge($types, $params));
+
+        $update = $this->db->prepare('UPDATE schedule_items SET data = ?, detail = ? WHERE id = ?');
+        $scheduleIds = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $data = $row['data'] === null ? null : @unserialize((string) $row['data'], ['allowed_classes' => false]);
+            $detail = $row['detail'] === null ? null : @unserialize((string) $row['detail'], ['allowed_classes' => false]);
+
+            if (is_array($detail)) {
+                $detail = $isUser
+                    ? $this->withoutObserver($detail, $resourceId)
+                    : $this->withoutClassroom($detail, $resourceId);
+            }
+            if (is_array($data)) {
+                // Derslik kaydında data.lecturer_id ilk gözetmendir; sıradaki gözetmen varsa onun yerine geçer
+                $replacement = $isUser && $row['owner_type'] === OwnerType::CLASSROOM->value
+                    ? ($detail['observers'][0]['id'] ?? null)
+                    : null;
+                foreach ($data as $i => $entry) {
+                    if (is_array($entry) && (int) ($entry[$dataKey] ?? 0) === $resourceId) {
+                        $data[$i][$dataKey] = $replacement;
+                    }
+                }
+            }
+
+            $newData = is_array($data) ? serialize($data) : $row['data'];
+            $newDetail = is_array($detail) ? serialize($detail) : $row['detail'];
+            if ($newData !== $row['data'] || $newDetail !== $row['detail']) {
+                $update->execute([$newData, $newDetail, (int) $row['id']]);
+                $scheduleIds[] = (int) $row['schedule_id'];
+            }
+        }
+
+        return array_values(array_unique($scheduleIds));
+    }
+
+    /** Gözetmeni hem kaydın kendi listesinden hem de salon atamalarından çıkarır. */
+    private function withoutObserver(array $detail, int $userId): array
+    {
+        $keep = fn($observer) => (int) (is_array($observer) ? ($observer['id'] ?? 0) : $observer) !== $userId;
+
+        if (is_array($detail['observers'] ?? null)) {
+            $detail['observers'] = array_values(array_filter($detail['observers'], $keep));
+        }
+        foreach (is_array($detail['assignments'] ?? null) ? $detail['assignments'] : [] as $i => $assignment) {
+            if (!is_array($assignment)) {
+                continue;
+            }
+            if (is_array($assignment['observers'] ?? null)) {
+                $assignment['observers'] = array_values(array_filter($assignment['observers'], $keep));
+            }
+            if ((int) ($assignment['observer_id'] ?? 0) === $userId) {
+                $next = $assignment['observers'][0] ?? null;
+                $assignment['observer_id'] = $next['id'] ?? null;
+                $assignment['observer_name'] = $next['name'] ?? '';
+            }
+            $detail['assignments'][$i] = $assignment;
+        }
+        return $detail;
+    }
+
+    /** Dersliği salon atamalarından çıkarır; gözetmenler sınavda kalsın diye atamanın kendisi silinmez. */
+    private function withoutClassroom(array $detail, int $classroomId): array
+    {
+        foreach (is_array($detail['assignments'] ?? null) ? $detail['assignments'] : [] as $i => $assignment) {
+            if (is_array($assignment) && (int) ($assignment['classroom_id'] ?? 0) === $classroomId) {
+                $detail['assignments'][$i]['classroom_id'] = null;
+                $detail['assignments'][$i]['classroom_name'] = '';
+            }
+        }
+        return $detail;
+    }
 
     /**
      * Verilen dersleri, kendilerini içeren tüm program öğelerinden çıkarır: öğede başka ders kalmıyorsa öğe silinir,

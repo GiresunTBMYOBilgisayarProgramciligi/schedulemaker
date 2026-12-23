@@ -10,6 +10,7 @@ use App\Models\Program;
 use App\Core\Gate;
 use App\Middlewares\AuthMiddleware;
 use App\DTOs\SavePermissionsDTO;
+use App\Exceptions\AuthorizationException;
 use App\Validators\PermissionValidator;
 use Exception;
 
@@ -52,6 +53,7 @@ class PermissionController extends Controller
         // aksi halde müdür yardımcısı başka birimlere ve kendine yetki verebiliyordu
         $this->assertManagesUser($dto->userId);
         $this->assertManagesScope($dto);
+        $this->assertNotSelfOrSuperior($dto->userId);
 
         $settingModel = new Setting();
         $setting = $settingModel->get()->where(["key" => "user_{$dto->userId}", "group" => "permissions"])->first();
@@ -96,19 +98,19 @@ class PermissionController extends Controller
     }
 
     /**
-     * Çağıranın birimini döndürür; admin için [null, true], diğer yetkililer için [unitId, false].
-     * Yetkisiz ya da birimi tanımsız kullanıcıda istisna fırlatır.
+     * Çağıranın yetki kapsamını döndürür: [birim id'si, tüm birimlerde yetkili mi].
+     * Admin ile birimi tanımlı olmayan müdür/müdür yardımcısı tüm birimlerde yetkilidir (bkz. SchedulePolicy).
      *
      * @return array{0: int|null, 1: bool}
      */
     private function callerUnit(): array
     {
         $caller = AuthMiddleware::user();
-        if ($caller && $caller->role === 'admin') {
-            return [null, true];
+        if (!$caller || !Gate::allowsRole('submanager')) {
+            throw new AuthorizationException("Bu yetki işlemini yapma yetkiniz yok.");
         }
-        if (!$caller || !Gate::allowsRole('submanager') || is_null($caller->unit_id)) {
-            throw new Exception("Bu yetki işlemini yapma yetkiniz yok.");
+        if ($caller->role === 'admin' || is_null($caller->unit_id)) {
+            return [null, true];
         }
         return [(int) $caller->unit_id, false];
     }
@@ -142,25 +144,39 @@ class PermissionController extends Controller
         return null;
     }
 
+    /** Admin dışında kimse kendi yetkilerini ya da üst yetkideki birinin yetkilerini değiştiremez. */
+    private function assertNotSelfOrSuperior(int $userId): void
+    {
+        $caller = AuthMiddleware::user();
+        if ($caller?->role === 'admin') {
+            return;
+        }
+        if ((int) $caller?->id === $userId) {
+            throw new AuthorizationException("Kendi yetkilerinizi değiştiremezsiniz.");
+        }
+        $target = (new User())->find($userId) ?: throw new Exception("Kullanıcı bulunamadı.");
+        Gate::authorize('manage_role', $target, "Sizden üst yetkideki bir kullanıcının yetkilerini değiştiremezsiniz.");
+    }
+
     private function assertManagesUser(int $userId): void
     {
-        [$unit, $isAdmin] = $this->callerUnit();
-        if ($isAdmin) {
+        [$unit, $allUnits] = $this->callerUnit();
+        if ($allUnits) {
             return;
         }
         if ((int) $this->unitOfUser($userId) !== $unit) {
-            throw new Exception("Bu kullanıcının yetkilerini yönetemezsiniz.");
+            throw new AuthorizationException("Bu kullanıcının yetkilerini yönetemezsiniz.");
         }
     }
 
     private function assertManagesScope(SavePermissionsDTO $dto): void
     {
-        [$unit, $isAdmin] = $this->callerUnit();
-        if ($isAdmin) {
+        [$unit, $allUnits] = $this->callerUnit();
+        if ($allUnits) {
             return;
         }
         if ((int) $this->unitOfScope($dto->scope, $dto->targetId) !== $unit) {
-            throw new Exception("Bu birim/bölüm/program için yetki veremezsiniz.");
+            throw new AuthorizationException("Bu birim/bölüm/program için yetki veremezsiniz.");
         }
     }
 }
