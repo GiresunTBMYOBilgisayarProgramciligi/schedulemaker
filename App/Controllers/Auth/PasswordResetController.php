@@ -31,7 +31,7 @@ class PasswordResetController extends Controller
             return [
                 "status" => "error",
                 "msg" => $e->getMessage(),
-                "errors" => $e->getErrors()
+                "errors" => $e->getValidationErrors()
             ];
         } catch (Exception $e) {
             $this->logger()->error("Şifre sıfırlama bağlantısı gönderilirken hata", $this->logContext(['error' => $e->getMessage()]));
@@ -67,7 +67,7 @@ class PasswordResetController extends Controller
             return [
                 "status" => "error",
                 "msg" => $e->getMessage(),
-                "errors" => $e->getErrors()
+                "errors" => $e->getValidationErrors()
             ];
         } catch (Exception $e) {
             $this->logger()->error("Şifre sıfırlanırken hata", $this->logContext(['error' => $e->getMessage()]));

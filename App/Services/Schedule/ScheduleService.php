@@ -723,11 +723,18 @@ class ScheduleService extends BaseService
             'owner_id' => $ownerId
         ]));
 
+        // Ders/program kaynağı silinince bağlı tüm kayıtlar (kaskad) kaldırılır; gözetmen (user) ve derslik
+        // kaynağında ise yalnızca o kaynağın kaydı silinir, aksi halde bağlı olduğu sınav tümden silinirdi.
+        $cascade = in_array($ownerType, [OwnerType::LESSON->value, OwnerType::PROGRAM->value], true);
         foreach ($schedules as $schedule) {
             $items = (new ScheduleItem())->get()->where(['schedule_id' => $schedule->id])->all();
             foreach ($items as $item) {
-                // deleteScheduleItems sibling'leri de bulup siler
-                $this->deleteScheduleItems([ScheduleItemDTO::fromArray($item->getArray())], false);
+                if ($cascade) {
+                    // deleteScheduleItems sibling'leri de bulup siler
+                    $this->deleteScheduleItems([ScheduleItemDTO::fromArray($item->getArray())], false);
+                } else {
+                    $item->delete();
+                }
             }
             $schedule->delete();
         }

@@ -453,6 +453,25 @@ class Model
      * @return void
      * @throws Exception
      */
+    /**
+     * Modelin verilen public özelliğinin array değer kabul edip etmediğini söyler (tipsiz ya da array/mixed
+     * içeren union). Seri çözmeyi yalnızca bu sütunlarla sınırlamak için kullanılır.
+     */
+    protected function propertyAcceptsArray(\ReflectionProperty $property): bool
+    {
+        $type = $property->getType();
+        if ($type === null) {
+            return true;
+        }
+        $types = $type instanceof \ReflectionUnionType ? $type->getTypes() : [$type];
+        foreach ($types as $t) {
+            if ($t instanceof \ReflectionNamedType && in_array($t->getName(), ['array', 'mixed'], true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function fill(array $data = []): void
     {
         // ReflectionClass ile alt sınıfın özelliklerini alın
@@ -470,8 +489,14 @@ class Model
             } else {
                 // Diğer alanlarda null kontrolü
                 if (isset($data[$propertyName])) {
-                    $data[$propertyName] = $this->is_data_serialized($data[$propertyName]) ? unserialize($data[$propertyName]) : $data[$propertyName];
-                    $this->$propertyName = $data[$propertyName] ?? $this->$propertyName;
+                    $value = $data[$propertyName];
+                    // Seri çözme yalnızca array tipli sütunlarda (ör. schedule_items.data/detail) ve nesne
+                    // üretmeden yapılır; aksi halde kullanıcı metni (ör. program notu) nesneye/diziye
+                    // dönüştürülerek nesne enjeksiyonuna veya TypeError'a yol açabilir (güvenlik incelemesi).
+                    if (is_string($value) && $this->is_data_serialized($value) && $this->propertyAcceptsArray($property)) {
+                        $value = unserialize($value, ['allowed_classes' => false]);
+                    }
+                    $this->$propertyName = $value ?? $this->$propertyName;
                 }
             }
         }

@@ -162,6 +162,9 @@ class DepartmentService extends BaseService
                     $user = (new User())->find($dto->chairperson_id);
                     if ($user) {
                         $user->department_id = $department->id;
+                        // Yüklenen kullanıcı mevcut şifre hash'ini taşır; updateUser dolu şifreyi yeniden
+                        // hash'leyip başkanın girişini bozar. Şifre alanını güncelleme dışı bırak.
+                        $user->password = null;
                         (new UserService())->updateUser($user);
                     }
                 }
@@ -196,6 +199,9 @@ class DepartmentService extends BaseService
                     $user = (new User())->find($department->chairperson_id);
                     if ($user) {
                         $user->department_id = $department->id;
+                        // Yüklenen kullanıcı mevcut şifre hash'ini taşır; updateUser dolu şifreyi yeniden
+                        // hash'leyip başkanın girişini bozar. Şifre alanını güncelleme dışı bırak.
+                        $user->password = null;
                         (new UserService())->updateUser($user);
                     }
                 }

@@ -1323,8 +1323,6 @@ class LessonService extends BaseService
                 'type'      => 'updated',
             ];
         } else {
-            Gate::authorize(PermissionType::CREATE->value, Lesson::class, "Yeni ders ekleme yetkiniz yok.");
-
             $lessonData = [
                 'code'           => strtoupper(trim((string)($data['code'] ?? ''))),
                 'group_no'       => (int)($data['group_no'] ?? 0),
@@ -1343,6 +1341,9 @@ class LessonService extends BaseService
             ];
 
             $dto = (new LessonValidator())->getDTO($lessonData);
+            // Yetki hedef programın bölüm/programına göre denetlenir (bkz. LessonPolicy::create); aksi halde
+            // başka birimin programına UBS ile ders eklenebiliyordu
+            Gate::authorize(PermissionType::CREATE->value, Lesson::class, "Yeni ders ekleme yetkiniz yok.", $dto);
             $newLessonId = $this->saveNew($dto);
 
             return [

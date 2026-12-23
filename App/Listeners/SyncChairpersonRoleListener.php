@@ -35,6 +35,7 @@ class SyncChairpersonRoleListener
 
             if ($oldChairperson && !$departmentRepository->isChairpersonOfAnyDepartment($event->oldChairpersonId)) {
                 $oldChairperson->role = UserRole::Lecturer->value;
+                $oldChairperson->password = null;
                 $userService->updateUser($oldChairperson);
 
                 $logger->info('Eski bölüm başkanının rolü Akademisyen olarak güncellendi', [
@@ -50,6 +51,7 @@ class SyncChairpersonRoleListener
 
             if ($newChairperson && $newChairperson->role !== UserRole::DepartmentHead->value) {
                 $newChairperson->role = UserRole::DepartmentHead->value;
+                $newChairperson->password = null;
                 $userService->updateUser($newChairperson);
 
                 $logger->info('Yeni bölüm başkanının rolü Bölüm Başkanı olarak güncellendi', [

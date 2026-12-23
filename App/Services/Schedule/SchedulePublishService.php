@@ -359,10 +359,11 @@ class SchedulePublishService extends BaseService
 
         $crossUnitNotified = 0;
         $staffNotified = 0;
-        if ($publishStatus && $ownerTypeTab === null) {
+        // Bildirimler yalnızca bu işlemde gerçekten yayınlanan program olduğunda gönderilir (tekrar basışta
+        // veya yetki dışı kapsamda mükerrer e-posta gitmez)
+        if ($publishStatus && $ownerTypeTab === null && $count > 0) {
             $crossUnitNotified = $this->notifyCrossUnitUsers($scheduleIdsData['cross_unit_users'], $scope, $scopeId, $semester, $academicYear, $type);
-            // Kadrolu hocalar yalnızca bu işlemde gerçekten yayınlanan program olduğunda bilgilendirilir (tekrar basışta mükerrer e-posta gitmez)
-            if ($count > 0 && in_array($scope, ['unit', 'department', 'program'], true)) {
+            if (in_array($scope, ['unit', 'department', 'program'], true)) {
                 $staffNotified = $this->notifyStaffUsers($scheduleIdsData['staff_users'], $scope, $scopeId, $semester, $academicYear, $type);
             }
         }

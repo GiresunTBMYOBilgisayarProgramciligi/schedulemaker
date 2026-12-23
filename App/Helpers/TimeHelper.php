@@ -31,8 +31,9 @@ class TimeHelper
      */
     public static function getDurationMinutes(string $startTime, string $endTime): int
     {
-        $start = \DateTime::createFromFormat('H:i', $startTime);
-        $end = \DateTime::createFromFormat('H:i', $endTime);
+        // Veritabanı saatleri saniyeli gelebilir (08:00:00); H:i biçimine indir
+        $start = \DateTime::createFromFormat('H:i', substr($startTime, 0, 5));
+        $end = \DateTime::createFromFormat('H:i', substr($endTime, 0, 5));
 
         if (!$start || !$end) {
             return 0;

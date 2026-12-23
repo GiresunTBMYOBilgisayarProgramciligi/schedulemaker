@@ -636,7 +636,12 @@ class ExamScheduleService extends ScheduleService
 
         return Database::transaction(function () use ($dtos, $deletedDtos) {
             if (!empty($deletedDtos)) {
-                $this->deleteScheduleItems($deletedDtos);
+                $result = $this->deleteScheduleItems($deletedDtos);
+                // Silme başarısızsa (ör. kilitli sınav) taşımayı durdur: aksi halde eski kayıt kalır, yeni
+                // kayıt eklenir ve sınav iki yerde görünür. İstisna dıştaki transaction'ı geri alır.
+                if (!$result->success) {
+                    throw new Exception(implode(' ', $result->errors) ?: 'Sınav taşınırken mevcut kayıt silinemedi.');
+                }
             }
 
             return $this->saveExamScheduleItems($dtos);

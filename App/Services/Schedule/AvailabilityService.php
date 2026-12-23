@@ -278,7 +278,9 @@ class AvailabilityService extends BaseService
         foreach ($lessons as $lesson) {
             // group_no > 0 olanları kod bazlı grupla
             if ($lesson->group_no > 0) {
-                $grouped[$lesson->code][] = $lesson;
+                // Gruplar yalnızca aynı program ve yarıyılda tek sınav sayılır (bkz. Lesson::getExamGroupLessons);
+                // yalnızca koda göre gruplamak farklı programlardaki aynı kodlu dersleri hatalı birleştirir
+                $grouped[$lesson->code . '|' . $lesson->program_id . '|' . $lesson->semester_no][] = $lesson;
             } else {
                 $result[] = $lesson;
             }

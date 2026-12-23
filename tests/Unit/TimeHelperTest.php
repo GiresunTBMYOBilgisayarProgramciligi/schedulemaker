@@ -72,4 +72,12 @@ class TimeHelperTest extends TestCase
         // Sınav: 2 slot (30+30) -> 08:00 - 09:00 (duration: 30)
         $this->assertEquals('09:00', TimeHelper::calculateEndTimeBySlots('08:00', 2, 30, 'exam', 30));
     }
+
+    /** Veritabanı saniyeli saat biçimi (HH:MM:SS) de doğru süre/slot vermeli (önceden 0 dönüyordu). */
+    public function testDurationAndSlotsHandleSecondsFormat(): void
+    {
+        $this->assertEquals(230, TimeHelper::getDurationMinutes('08:00:00', '11:50:00'));
+        $this->assertEquals(230, TimeHelper::getDurationMinutes('08:00', '11:50'));
+        $this->assertEquals(4, TimeHelper::calculateItemSlots('08:00:00', '11:50:00', 60));
+    }
 }
