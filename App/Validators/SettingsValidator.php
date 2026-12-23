@@ -28,6 +28,12 @@ class SettingsValidator extends BaseValidator
                 $errors['settings'] = 'Ayar grubu (group) boş olamaz.';
             }
 
+            // Kullanıcı yetkileri bu ekrandan düzenlenemez; yalnızca yetki yönetimi akışından güncellenir
+            if ($group === 'permissions') {
+                $errors['settings[permissions]'] = 'Yetkiler ayarlar ekranından düzenlenemez.';
+                continue;
+            }
+
             foreach ($settings as $key => $settingData) {
                 // Hata mesajını ayar HTML "name" formatına göre ayarlayalım
                 // HTML input name formatı: name="settings[group][key][value]" (veya benzeri, örn: name="settings[genel][title]")

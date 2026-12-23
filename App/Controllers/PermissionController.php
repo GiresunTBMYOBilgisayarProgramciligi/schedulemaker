@@ -4,7 +4,12 @@ namespace App\Controllers;
 
 use App\Core\Controller;
 use App\Models\Setting;
+use App\Models\User;
+use App\Models\Department;
+use App\Models\Program;
 use App\Core\Gate;
+use App\Middlewares\AuthMiddleware;
+use App\DTOs\SavePermissionsDTO;
 use App\Validators\PermissionValidator;
 use Exception;
 
@@ -17,6 +22,7 @@ class PermissionController extends Controller
     public function getUserPermissions(int $userId): array
     {
         Gate::authorizeRole("submanager", false, "Yetkileri görüntüleme yetkiniz yok");
+        $this->assertManagesUser($userId);
 
         $settingModel = new Setting();
         $setting = $settingModel->get()->where(["key" => "user_{$userId}", "group" => "permissions"])->first();
@@ -42,6 +48,10 @@ class PermissionController extends Controller
         Gate::authorizeRole("submanager", false, "Yetki düzenleme yetkiniz yok");
 
         $dto = (new PermissionValidator())->getDTO($requestData);
+        // Hedef kullanıcı ve verilecek birim/bölüm/program çağıranın birimi içinde olmalı (admin hariç);
+        // aksi halde müdür yardımcısı başka birimlere ve kendine yetki verebiliyordu
+        $this->assertManagesUser($dto->userId);
+        $this->assertManagesScope($dto);
 
         $settingModel = new Setting();
         $setting = $settingModel->get()->where(["key" => "user_{$dto->userId}", "group" => "permissions"])->first();
@@ -83,5 +93,74 @@ class PermissionController extends Controller
             "status" => "success",
             "msg"    => "Yetkiler başarıyla güncellendi"
         ];
+    }
+
+    /**
+     * Çağıranın birimini döndürür; admin için [null, true], diğer yetkililer için [unitId, false].
+     * Yetkisiz ya da birimi tanımsız kullanıcıda istisna fırlatır.
+     *
+     * @return array{0: int|null, 1: bool}
+     */
+    private function callerUnit(): array
+    {
+        $caller = AuthMiddleware::user();
+        if ($caller && $caller->role === 'admin') {
+            return [null, true];
+        }
+        if (!$caller || !Gate::allowsRole('submanager') || is_null($caller->unit_id)) {
+            throw new Exception("Bu yetki işlemini yapma yetkiniz yok.");
+        }
+        return [(int) $caller->unit_id, false];
+    }
+
+    /** Bir kullanıcının bağlı olduğu birim (önce kendi unit_id, yoksa bölümünün birimi). */
+    private function unitOfUser(int $userId): ?int
+    {
+        $user = (new User())->find($userId);
+        if (!$user) {
+            throw new Exception("Kullanıcı bulunamadı.");
+        }
+        if (!is_null($user->unit_id)) {
+            return (int) $user->unit_id;
+        }
+        return $user->department_id ? (new Department())->find($user->department_id)?->unit_id : null;
+    }
+
+    /** Verilen kapsam hedefinin (birim/bölüm/program) bağlı olduğu birim. */
+    private function unitOfScope(string $scope, int $targetId): ?int
+    {
+        if ($scope === 'units') {
+            return $targetId;
+        }
+        if ($scope === 'departments') {
+            return (new Department())->find($targetId)?->unit_id;
+        }
+        if ($scope === 'programs') {
+            $program = (new Program())->find($targetId);
+            return $program && $program->department_id ? (new Department())->find($program->department_id)?->unit_id : null;
+        }
+        return null;
+    }
+
+    private function assertManagesUser(int $userId): void
+    {
+        [$unit, $isAdmin] = $this->callerUnit();
+        if ($isAdmin) {
+            return;
+        }
+        if ((int) $this->unitOfUser($userId) !== $unit) {
+            throw new Exception("Bu kullanıcının yetkilerini yönetemezsiniz.");
+        }
+    }
+
+    private function assertManagesScope(SavePermissionsDTO $dto): void
+    {
+        [$unit, $isAdmin] = $this->callerUnit();
+        if ($isAdmin) {
+            return;
+        }
+        if ((int) $this->unitOfScope($dto->scope, $dto->targetId) !== $unit) {
+            throw new Exception("Bu birim/bölüm/program için yetki veremezsiniz.");
+        }
     }
 }

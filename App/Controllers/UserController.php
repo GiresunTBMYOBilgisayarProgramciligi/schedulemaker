@@ -23,6 +23,22 @@ class UserController extends Controller
 
 
     /**
+     * Çağıran kullanıcının, atamak istediği rolün (kendi seviyesinin üzerinde olamaz) ve düzenlediği/sildiği
+     * kullanıcının (kendisinden üst yetkide olamaz) yetki seviyesini aşmadığını doğrular. Admin her zaman yetkili.
+     */
+    private function assertRoleAndTargetAllowed(?string $requestedRole, ?string $currentRole, int $targetId): void
+    {
+        $caller = AuthMiddleware::user();
+        $callerRank = UserRole::rankOf($caller?->role);
+        if ($caller && (int) $caller->id !== $targetId && UserRole::rankOf($currentRole) > $callerRank) {
+            throw new Exception("Sizden daha üst yetkideki bir kullanıcıyı düzenleyemezsiniz.");
+        }
+        if ($requestedRole !== $currentRole && UserRole::rankOf($requestedRole) > $callerRank) {
+            throw new Exception("Kendi yetki seviyenizin üzerinde bir rol atayamazsınız.");
+        }
+    }
+
+    /**
      * Yeni kullanıcı oluşturur (POST /ajax/user/add veya benzeri rotalar üzerinden tetiklenecek)
      * 
      * @param array $requestData Rota tarafından gönderilen POST verisi
@@ -34,6 +50,7 @@ class UserController extends Controller
         $dto = (new UserValidator())->getDTO($requestData);
 
         Gate::authorize(PermissionType::CREATE->value, User::class, "Kullanıcı oluşturma yetkiniz yok", $dto);
+        $this->assertRoleAndTargetAllowed($dto->role, null, 0);
 
         // 3. Service'e gönder: şifre rastgele atanır, kullanıcı kendi şifresini e-postadaki bağlantıyla belirler
         (new UserService())->saveNew($dto, true, $mailSent);
@@ -73,6 +90,9 @@ class UserController extends Controller
                 $requestData['unit_id'] = $user->unit_id;
             }
 
+            // Yetki seviyesi koruması: üst yetkideki kullanıcı düzenlenemez, kendi seviyesinin üstünde rol atanamaz
+            $this->assertRoleAndTargetAllowed($requestData['role'] ?? $user->role, $user->role, (int) $user->id);
+
             // 1. Doğrulama ve DTO oluşturma
             $dto = (new UserValidator())->getDTO($requestData);
             
@@ -99,6 +119,7 @@ class UserController extends Controller
             }
 
             Gate::authorize(PermissionType::DELETE->value, $user, "Kullanıcı Silme yetkiniz yok");
+            $this->assertRoleAndTargetAllowed($user->role, $user->role, (int) $user->id);
 
             // Servis üzerinden silme (Önce ders programları, sonra kullanıcı)
             (new UserService())->deleteUser($user);

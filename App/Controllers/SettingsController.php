@@ -60,7 +60,8 @@ class SettingsController extends Controller
      */
     public function clearLogs(array $requestData = []): array
     {
-        Gate::authorizeRole("submanager", false, "Bu işlemi yapmak için yetkiniz yok");
+        // Loglar yalnızca admin tarafından görülebildiği için yalnızca admin temizleyebilir
+        Gate::authorizeRole("admin", false, "Log kayıtlarını temizleme yetkiniz yok");
         $channel = $requestData['channel'] ?? null;
         $count = (new \App\Services\LogReaderService())->clearLogs($channel);
         return [

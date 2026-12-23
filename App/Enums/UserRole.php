@@ -66,6 +66,32 @@ enum UserRole: string
         return $roles;
     }
 
+    /**
+     * Rol yetki seviyesi (büyük = üst). Rol atama/düzenleme sınırlaması için kullanılır.
+     */
+    public function rank(): int
+    {
+        return match ($this) {
+            self::Admin => 100,
+            self::Manager => 80,
+            self::SubManager => 60,
+            self::DepartmentHead => 40,
+            default => 10,
+        };
+    }
+
+    /**
+     * String/enum/null rolün yetki seviyesini döndürür (bilinmeyen = en düşük).
+     */
+    public static function rankOf(string|self|null $role): int
+    {
+        if ($role instanceof self) {
+            return $role->rank();
+        }
+        $enum = $role !== null ? self::tryFrom($role) : null;
+        return $enum?->rank() ?? 10;
+    }
+
     public function isAcademic(): bool
     {
         return in_array($this->value, self::getAcademicRoles(), true);
