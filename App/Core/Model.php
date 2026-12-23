@@ -449,11 +449,6 @@ class Model
     }
 
     /**
-     * @param array $data
-     * @return void
-     * @throws Exception
-     */
-    /**
      * Modelin verilen public özelliğinin array değer kabul edip etmediğini söyler (tipsiz ya da array/mixed
      * içeren union). Seri çözmeyi yalnızca bu sütunlarla sınırlamak için kullanılır.
      */
@@ -472,6 +467,11 @@ class Model
         return false;
     }
 
+    /**
+     * @param array $data
+     * @return void
+     * @throws Exception
+     */
     public function fill(array $data = []): void
     {
         // ReflectionClass ile alt sınıfın özelliklerini alın

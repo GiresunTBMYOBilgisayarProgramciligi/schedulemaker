@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Core\Gate;
 use App\Models\Department;
+use App\Models\Program;
 use App\Models\User;
 use App\Enums\PermissionType;
 use App\Enums\UserRole;
@@ -130,13 +131,19 @@ class UserPolicy extends BasePolicy
         $programId = $userData->programId ?? null;
 
         if ($user->role === 'manager' || $user->role === 'submanager') {
-            if (is_null($user->unit_id)) {
+            $targetUnitIds = array_filter([
+                $unitId ?: null,
+                $departmentId ? ((new Department())->find($departmentId)?->unit_id ?? 0) : null,
+                $programId ? ((new Department())->find((new Program())->find($programId)?->department_id ?? 0)?->unit_id ?? 0) : null,
+            ], fn($id) => $id !== null);
+            // Hedef verilmemişse genel ekleme yetkisi sorulmuştur; verilmişse tümü kendi biriminde olmalı
+            if (!is_null($user->unit_id) && array_filter($targetUnitIds, fn($id) => $id != $user->unit_id) === []) {
+                return true;
+            }
+            if ($targetUnitIds === []) {
                 return false;
             }
-            if ($departmentId && (new Department())->find($departmentId)?->unit_id != $user->unit_id) {
-                return false;
-            }
-            return !$unitId || $user->unit_id == $unitId;
+            // Kendi birimi dışındaysa aşağıda açıkça verilmiş yetkisine bakılır
         }
 
         if ($user->role === 'department_head' && $departmentId) {

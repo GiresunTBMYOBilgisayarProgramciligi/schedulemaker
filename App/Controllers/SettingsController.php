@@ -32,15 +32,10 @@ class SettingsController extends Controller
      */
     public function store(array $requestData): array
     {
-        Gate::authorizeRole("submanager", false, "Bu işlemi yapmak için yetkiniz yok");
+        // Ayarlar ekranı gibi kaydetme de yalnızca admin'e açıktır (bkz. SettingPolicy): SMTP sunucusunu veya site
+        // adresini değiştirebilen, şifre sıfırlama bağlantılarını ele geçirebilir
+        Gate::authorizeRole("admin", false, "Ayarları değiştirme yetkiniz yok");
         $settingsData = (new SettingsValidator())->getDTO($requestData);
-
-        // Şifre sıfırlama bağlantıları bu adrese gider; değiştirebilen, herkesin bağlantısını ele geçirebilir
-        foreach ($settingsData as $setting) {
-            if ($setting->group === 'general' && strtolower((string) $setting->key) === 'app_url') {
-                Gate::authorizeRole("admin", false, "Site adresini yalnızca yönetici değiştirebilir.");
-            }
-        }
 
         (new SettingsService())->saveMultipleSettings($settingsData);
 

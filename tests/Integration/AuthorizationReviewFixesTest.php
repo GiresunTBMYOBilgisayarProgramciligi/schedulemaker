@@ -242,7 +242,23 @@ class AuthorizationReviewFixesTest extends BaseTestCase
 
         $this->assertDenied(fn() => (new UserController())->store($form($this->other)));
         $this->assertDenied(fn() => (new UserController())->store(['unit_id' => null] + $form($this->other)), 'Bölüm üzerinden de engellenmeli');
+        $this->assertDenied(fn() => (new UserController())->store(
+            ['unit_id' => null, 'department_id' => null, 'program_id' => $this->other['prog']] + $form($this->other)
+        ), 'Program üzerinden de engellenmeli');
         $this->assertSame('success', (new UserController())->store($form($this->own))['status']);
+    }
+
+    /** Başka birimde açıkça yetki verilmiş müdür yardımcısı o yetkiyi kullanabilmeli. */
+    public function testSubmanagerCanUseExplicitPermissionInOtherUnit(): void
+    {
+        $caller = $this->makeUser('submanager');
+        $this->grant($caller, 'departments', $this->other['dept'], 'manage_department');
+        $this->actAs($caller);
+
+        $res = (new UserController())->store(['name' => 'Yeni', 'last_name' => 'Kisi', 'mail' => uniqid('n') . '@test.com',
+            'role' => 'lecturer', 'unit_id' => $this->other['unit'], 'department_id' => $this->other['dept']]);
+        $this->assertSame('success', $res['status']);
+        $this->assertTrue(Gate::check('create', \App\Models\Lesson::class, (object) ['department_id' => $this->other['dept']]));
     }
 
     /** manage_users yetkisi verilen düşük rollü kullanıcı öğretim elemanlarını yönetmeye devam edebilmeli. */
@@ -301,15 +317,27 @@ class AuthorizationReviewFixesTest extends BaseTestCase
 
     public function testSettingsScreenCannotWritePermissions(): void
     {
-        $this->actAs($this->makeUser('submanager'));
+        $this->actAs($this->makeUser('admin'));
         $this->expectException(ValidationException::class);
         (new SettingsController())->store(['settings' => ['permissions' => ['user_1' => ['type' => 'json', 'value' => '{}']]]]);
+    }
+
+    /** Ayarlar ekranı yalnızca admin'e açık; kaydetme ucu da öyle olmalı (SMTP sunucusu, site adresi). */
+    public function testOnlyAdminCanSaveSettings(): void
+    {
+        foreach (['submanager', 'manager'] as $role) {
+            $this->actAs($this->makeUser($role));
+            foreach ([['mail', 'smtp_host'], ['general', 'app_url'], ['general', 'semester']] as [$group, $key]) {
+                $this->assertDenied(fn() => (new SettingsController())
+                    ->store(['settings' => [$group => [$key => ['type' => 'string', 'value' => 'https://saldirgan.example']]]]), "$role $group.$key");
+            }
+        }
     }
 
     /** Veritabanı eşleştirmesi harf duyarsız olduğundan farklı yazımla koruma aşılamamalı. */
     public function testProtectedSettingsCannotBeReachedWithDifferentSpelling(): void
     {
-        $this->actAs($this->makeUser('submanager'));
+        $this->actAs($this->makeUser('admin'));
         $save = fn(string $group, string $key) => (new SettingsController())
             ->store(['settings' => [$group => [$key => ['type' => 'string', 'value' => 'https://a.example']]]]);
         foreach ([['Permissions', 'user_1'], ['permissions ', 'user_1'], ['General', 'app_url'], ['general', 'app_url ']] as [$group, $key]) {
@@ -320,7 +348,6 @@ class AuthorizationReviewFixesTest extends BaseTestCase
                 $this->addToAssertionCount(1);
             }
         }
-        $this->assertDenied(fn() => $save('general', 'App_Url'));
     }
 
     /** Ayarlar ekranındaki alan adlarının tümü doğrulamadan geçmeli. */
@@ -347,12 +374,9 @@ class AuthorizationReviewFixesTest extends BaseTestCase
         }
     }
 
-    public function testOnlyAdminCanChangeSiteAddress(): void
+    public function testSiteAddressMustBeRootUrl(): void
     {
         $save = fn(string $url) => (new SettingsController())->store(['settings' => ['general' => ['app_url' => ['type' => 'string', 'value' => $url]]]]);
-        $this->actAs($this->makeUser('submanager'));
-        $this->assertDenied(fn() => $save('https://saldirgan.example'));
-
         $this->actAs($this->makeUser('admin'));
         $this->assertSame('success', $save('https://okul.example')['status']);
         foreach (['javascript:alert(1)', 'https://okul.example@saldirgan.example', 'https://okul.example/yol'] as $bad) {

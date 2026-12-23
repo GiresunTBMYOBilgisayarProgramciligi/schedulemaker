@@ -65,9 +65,13 @@ class LessonPolicy extends BasePolicy
         if ($this->hasRole($user, UserRole::SubManager)) {
             if (isset($lessonData->department_id)) {
                 $dept = (new Department())->find($lessonData->department_id);
-                return $dept && !is_null($user->unit_id) && $user->unit_id == $dept->unit_id;
+                if ($dept && !is_null($user->unit_id) && $user->unit_id == $dept->unit_id) {
+                    return true;
+                }
+                // Kendi birimi dışındaysa aşağıda açıkça verilmiş yetkisine bakılır
+            } else {
+                return !is_null($user->unit_id);
             }
-            return !is_null($user->unit_id);
         }
 
         if ($this->hasExactRole($user, UserRole::DepartmentHead)) {
