@@ -174,8 +174,13 @@ class ClassroomService extends BaseService
                     continue;
                 }
 
+                $stored = clone $classroom;
                 foreach ($dto->fields as $fieldName => $fieldValue) {
                     $classroom->{$fieldName} = $fieldValue === '' ? null : $fieldValue;
+                }
+                if (!Gate::check('relocate', $stored, $classroom)) {
+                    $failed[$id] = "Seçilen hedefe taşıma yetkiniz yok.";
+                    continue;
                 }
 
                 $this->updateClassroom($classroom);

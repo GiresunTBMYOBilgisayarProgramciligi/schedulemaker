@@ -343,10 +343,14 @@ class SchedulePublishService extends BaseService
         $schedules = (new Schedule())->get()->where(['id' => ['in' => $scheduleIdsToProcess]])->all();
         $count = 0;
         $notifiedUsers = 0;
+        $fullScope = true;
 
         foreach ($schedules as $schedule) {
             // Yetki kontrolü
             if (!Gate::check(PermissionType::PUBLISH_SCHEDULE->value, $schedule)) {
+                if ($schedule->owner_type === OwnerType::PROGRAM->value) {
+                    $fullScope = false;
+                }
                 continue;
             }
 
@@ -360,8 +364,9 @@ class SchedulePublishService extends BaseService
         $crossUnitNotified = 0;
         $staffNotified = 0;
         // Bildirimler yalnızca bu işlemde gerçekten yayınlanan program olduğunda gönderilir (tekrar basışta
-        // veya yetki dışı kapsamda mükerrer e-posta gitmez)
-        if ($publishStatus && $ownerTypeTab === null && $count > 0) {
+        // veya yetki dışı kapsamda mükerrer e-posta gitmez). Kapsamdaki sınıf programlarının bir kısmına yetkisi
+        // olmayan kullanıcı, kapsamın tamamı adına bildirim gönderemez.
+        if ($publishStatus && $ownerTypeTab === null && $count > 0 && $fullScope) {
             $crossUnitNotified = $this->notifyCrossUnitUsers($scheduleIdsData['cross_unit_users'], $scope, $scopeId, $semester, $academicYear, $type);
             if (in_array($scope, ['unit', 'department', 'program'], true)) {
                 $staffNotified = $this->notifyStaffUsers($scheduleIdsData['staff_users'], $scope, $scopeId, $semester, $academicYear, $type);
@@ -576,15 +581,35 @@ class SchedulePublishService extends BaseService
     }
 
     /**
+     * Oturumdaki kullanıcının bildirebileceği bekleyen değişiklikleri getirir. Yetkisi dışındaki
+     * programların değişiklikleri listelenmez, bildirilmez ve kuyrukta kalır.
+     *
+     * @param array<int>|null $lecturerIds Belirtilmişse sadece bu hocaların değişiklikleri
+     * @return ScheduleChangeQueue[]
+     * @throws Exception
+     */
+    private function getNotifiableChanges(?array $lecturerIds = null): array
+    {
+        $query = (new ScheduleChangeQueue())->get()->with(['schedule']);
+        if ($lecturerIds !== null) {
+            $query->where(['lecturer_id' => ['in' => $lecturerIds]]);
+        }
+
+        $allowed = [];
+        return array_values(array_filter($query->all(), function (ScheduleChangeQueue $change) use (&$allowed): bool {
+            return $change->schedule !== null
+                && ($allowed[$change->schedule_id] ??= Gate::check('notify_changes', $change->schedule));
+        }));
+    }
+
+    /**
      * Bekleyen değişiklikleri öğretim elemanlarına göre gruplayarak getirir.
      *
      * @return array<int, array{id: int, name: string, email: string, unit_name: ?string, department_name: ?string, program_name: ?string, change_count: int, changes: array}>
      */
     public function getPendingChangesGroupedByLecturer(): array
     {
-        $queueModel = new ScheduleChangeQueue();
-        /** @var ScheduleChangeQueue[] $changes */
-        $changes = $queueModel->get()->all();
+        $changes = $this->getNotifiableChanges();
         if (empty($changes)) {
             return [];
         }
@@ -647,16 +672,13 @@ class SchedulePublishService extends BaseService
      */
     public function notifyChanges(?array $lecturerIds = null): int
     {
-        $queueModel = new ScheduleChangeQueue();
-        $query = $queueModel->get();
         if ($lecturerIds !== null) {
-            $sanitizedIds = array_values(array_filter(array_map('intval', $lecturerIds)));
-            if (empty($sanitizedIds)) {
+            $lecturerIds = array_values(array_filter(array_map('intval', $lecturerIds)));
+            if (empty($lecturerIds)) {
                 return 0;
             }
-            $query->where(['lecturer_id' => ['in' => $sanitizedIds]]);
         }
-        $changes = $query->all();
+        $changes = $this->getNotifiableChanges($lecturerIds);
         if (empty($changes)) {
             return 0;
         }

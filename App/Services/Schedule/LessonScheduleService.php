@@ -58,6 +58,9 @@ class LessonScheduleService extends ScheduleService
                     $isGroup = ($dto->status === ScheduleItemStatus::GROUP->value);
                     $lesson = null;
 
+                    // Birleştirmeler döneme özeldir; ayardaki etkin dönem değil, programın dönemi kullanılır
+                    $termOptions = ['semester' => $schedule->semester, 'academic_year' => $schedule->academic_year];
+
                     // Dummy olmayan itemlar için lesson bilgisini al (child lessons ile birlikte)
                     if (!$isDummy) {
                         $lessonId = null;
@@ -68,7 +71,7 @@ class LessonScheduleService extends ScheduleService
                         }
 
                         if ($lessonId) {
-                            $lesson = (new Lesson())->where(['id' => $lessonId])->with(['childLessons'])->first();
+                            $lesson = (new Lesson())->where(['id' => $lessonId])->with(['childLessons' => $termOptions])->first();
                             if (!$lesson) {
                                 throw new Exception("Lesson not found: {$lessonId}");
                             }
@@ -606,6 +609,10 @@ class LessonScheduleService extends ScheduleService
                         throw new Exception("Kilitli olan öğeler üzerinde değişiklik yapılamaz.");
                     }
 
+                    $termOptions = [
+                        'semester' => $scheduleItem->schedule?->semester,
+                        'academic_year' => $scheduleItem->schedule?->academic_year,
+                    ];
                     $baseLessonIds = [];
                     foreach ($scheduleItem->getSlotDatas() as $sd) {
                         if ($sd->lesson) {
@@ -636,7 +643,7 @@ class LessonScheduleService extends ScheduleService
                                             if ($expandGroup) {
                                                 $lObj = (new Lesson())
                                                     ->where(['id' => $lId])
-                                                    ->with(['childLessons', 'parentLesson'])
+                                                    ->with(['childLessons' => $termOptions, 'parentLesson' => $termOptions])
                                                     ->first();
 
                                                 if ($lObj) {
@@ -648,7 +655,7 @@ class LessonScheduleService extends ScheduleService
 
                                                         $parentObj = (new Lesson())
                                                             ->where(['id' => $parentLessonId])
-                                                            ->with(['childLessons'])
+                                                            ->with(['childLessons' => $termOptions])
                                                             ->first();
 
                                                         if ($parentObj) {

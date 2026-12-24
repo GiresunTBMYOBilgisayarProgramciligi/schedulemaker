@@ -17,6 +17,9 @@ use function App\Helpers\getSettingValue;
  */
 abstract class BasePolicy
 {
+    /** Kaydın bağlı olduğu üst öğe alanları; değişirse hedefte ekleme yetkisi aranır (bkz. relocate) */
+    protected const PARENT_FIELDS = [];
+
     /**
      * Herhangi bir yetki kontrolünden önce çalıştırılır.
      * Eğer true dönerse yetki her durumda verilir (örn. Admin için).
@@ -53,6 +56,80 @@ abstract class BasePolicy
                 return true;
             }
         }
+        return false;
+    }
+
+    /**
+     * Kaydı başka bir üst öğeye (birim/bölüm/bina) taşıma yetkisi: hedefe yeni kayıt ekleyebilen taşıyabilir.
+     * Üst öğe değişmiyorsa güncelleme yetkisi yeterlidir.
+     *
+     * @param object $stored Kaydın veritabanındaki hali
+     * @param object|null $updated Kaydın kaydedilecek hali
+     */
+    public function relocate(User $user, $stored, $updated = null): bool
+    {
+        foreach (static::PARENT_FIELDS as $field) {
+            if ((int) $stored->$field !== (int) $updated->$field) {
+                return $this->create($user, null, $updated);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Yetki aranacak hedef yerleri çıkarır: önceki değere göre değişen her birim/bölüm/program için bir hedef.
+     * Alanlar ayrı ayrı denetlenir; aksi halde kendi bölümünü gönderip programı başka birimden seçmek denetimi aşar.
+     * Birbiriyle tutarlı alanlar tek hedefte birleşir (ör. yalnızca program yetkisi olan, o programın bölümünü de seçebilir).
+     *
+     * @param array{unit_id?: ?int, department_id?: ?int, program_id?: ?int} $new
+     * @param array{unit_id?: ?int, department_id?: ?int, program_id?: ?int} $old Yeni kayıtta boş
+     * @return array<int, array{unit_id: ?int, department_id: ?int, program_id: ?int}>
+     */
+    protected function placementTargets(array $new, array $old = []): array
+    {
+        $unitId = (int) ($new['unit_id'] ?? 0);
+        $departmentId = (int) ($new['department_id'] ?? 0);
+        $programId = (int) ($new['program_id'] ?? 0);
+        $changed = static fn(string $field, int $value): bool => $value > 0 && $value !== (int) ($old[$field] ?? 0);
+
+        $unitOf = static fn(int $id): ?int => $id ? (new Department())->find($id)?->unit_id : null;
+        $programDepartmentId = $programId ? (int) (new Program())->find($programId)?->department_id : 0;
+        $programInDepartment = $departmentId && $programDepartmentId === $departmentId ? $programId : null;
+
+        $targets = [];
+        if ($changed('program_id', $programId)) {
+            $targets[] = ['unit_id' => $unitOf($programDepartmentId), 'department_id' => $programDepartmentId ?: null, 'program_id' => $programId];
+        }
+        if ($changed('department_id', $departmentId)) {
+            $targets[] = ['unit_id' => $unitOf($departmentId), 'department_id' => $departmentId, 'program_id' => $programInDepartment];
+        }
+        if ($changed('unit_id', $unitId)) {
+            $covered = $unitOf($departmentId) === $unitId;
+            $targets[] = ['unit_id' => $unitId, 'department_id' => $covered ? $departmentId : null, 'program_id' => $covered ? $programInDepartment : null];
+        }
+        return $targets;
+    }
+
+    /**
+     * Kullanıcı hedeflerin tümüne kayıt koyabilir mi? (bkz. placementTargets)
+     */
+    protected function canPlaceInAll(User $user, array $targets): bool
+    {
+        foreach ($targets as $target) {
+            if (!$this->canPlaceIn($user, $target)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Kullanıcı bu birime/bölüme/programa kayıt koyabilir mi? Yerleşim denetimi yapan politikalar tanımlar.
+     *
+     * @param array{unit_id: ?int, department_id: ?int, program_id: ?int} $target
+     */
+    protected function canPlaceIn(User $user, array $target): bool
+    {
         return false;
     }
 

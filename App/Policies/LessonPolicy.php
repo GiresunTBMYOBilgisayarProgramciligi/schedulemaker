@@ -62,35 +62,47 @@ class LessonPolicy extends BasePolicy
      */
     public function create(User $user, $model = null, $lessonData = null): bool
     {
-        if ($this->hasRole($user, UserRole::SubManager)) {
-            if (isset($lessonData->department_id)) {
-                $dept = (new Department())->find($lessonData->department_id);
-                if ($dept && !is_null($user->unit_id) && $user->unit_id == $dept->unit_id) {
-                    return true;
-                }
-                // Kendi birimi dışındaysa aşağıda açıkça verilmiş yetkisine bakılır
-            } else {
-                return !is_null($user->unit_id);
-            }
+        $targets = $this->placementTargets($this->placementOf($lessonData));
+        if ($targets === []) {
+            // Hedef verilmemiş: genel ekleme yetkisi soruluyor
+            return $this->hasRole($user, UserRole::SubManager)
+                ? !is_null($user->unit_id)
+                : $this->hasExactRole($user, UserRole::DepartmentHead);
         }
+
+        return $this->canPlaceInAll($user, $targets);
+    }
+
+    /**
+     * Dersi başka bölüme/programa taşıma yetkisi; yalnızca değişen alanların hedefi denetlenir.
+     */
+    public function relocate(User $user, $stored, $updated = null): bool
+    {
+        $targets = $this->placementTargets($this->placementOf($updated), $this->placementOf($stored));
+        return $this->canPlaceInAll($user, $targets);
+    }
+
+    private function placementOf(?object $lesson): array
+    {
+        return ['department_id' => $lesson->department_id ?? null, 'program_id' => $lesson->program_id ?? null];
+    }
+
+    /**
+     * Kullanıcı bu bölüme/programa ders koyabilir mi?
+     */
+    protected function canPlaceIn(User $user, array $target): bool
+    {
+        if ($this->hasRole($user, UserRole::SubManager) && !is_null($user->unit_id) && $user->unit_id == $target['unit_id']) {
+            return true;
+        }
+        // Kendi birimi dışındaysa aşağıda açıkça verilmiş yetkisine bakılır
 
         if ($this->hasExactRole($user, UserRole::DepartmentHead)) {
-             if (isset($lessonData->department_id)) {
-                 return $user->department_id == $lessonData->department_id;
-             }
-             return true;
+            return $user->department_id == $target['department_id'];
         }
 
-        if (isset($lessonData->department_id) || isset($lessonData->program_id)) {
-            $data = [
-                'department_id' => $lessonData->department_id ?? null,
-                'program_id'    => $lessonData->program_id ?? null,
-            ];
-            return $this->hasCascadePermission($user, PermissionType::MANAGE_LESSONS->value, null, $data) ||
-                   $this->hasCascadePermission($user, PermissionType::MANAGE_SCHEDULE->value, null, $data);
-        }
-
-        return false;
+        return $this->hasCascadePermission($user, PermissionType::MANAGE_LESSONS->value, null, $target) ||
+               $this->hasCascadePermission($user, PermissionType::MANAGE_SCHEDULE->value, null, $target);
     }
 
     /**

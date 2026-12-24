@@ -178,40 +178,14 @@ class ScheduleSyncService extends BaseService
      *
      * @param Lesson $parentLesson
      * @param Lesson $childLesson
+     * @param string $semester Kopyalanacak programın dönemi
+     * @param string $academicYear Kopyalanacak programın akademik yılı
      * @param array  $slotsToSkip Kopyalanmayacak slotlar [item_id => [slot_index, ...]]
      * @throws Exception
      */
-    public function syncChildScheduleFromParent(Lesson $parentLesson, Lesson $childLesson, array $slotsToSkip = []): void
+    public function syncChildScheduleFromParent(Lesson $parentLesson, Lesson $childLesson, string $semester, string $academicYear, array $slotsToSkip = []): void
     {
-        $semester = getSettingValue('semester');
-        $academicYear = getSettingValue('academic_year');
-
-        /** @var Schedule $parentSchedule */
-        $parentSchedule = (new Schedule())
-            ->get()
-            ->where([
-                'owner_type' => OwnerType::LESSON->value,
-                'owner_id' => $parentLesson->id,
-                'type' => 'lesson',
-                'semester' => $semester,
-                'academic_year' => $academicYear,
-            ])
-            ->with(['items'])
-            ->first();
-
-        // Dönem bazlı bulunamazsa genel schedule'ı dene
-        if (!$parentSchedule) {
-            $parentSchedule = (new Schedule())
-                ->get()
-                ->where([
-                    'owner_type' => OwnerType::LESSON->value,
-                    'owner_id' => $parentLesson->id,
-                    'type' => 'lesson',
-                ])
-                ->with(['items'])
-                ->first();
-        }
-
+        $parentSchedule = $this->scheduleRepo->findLessonScheduleWithItems((int) $parentLesson->id, $semester, $academicYear);
         if (!$parentSchedule || empty($parentSchedule->items)) {
             return;
         }
@@ -229,7 +203,7 @@ class ScheduleSyncService extends BaseService
 
             if (empty($skippedSlots)) {
                 // Hiç slot silinmiyor — item'ı olduğu gibi kopyala
-                $this->copyItemToOwners($parentSchedule, $item, $this->buildChildItemData($item, $parentLesson, $childLesson), $childLesson, $affectedScheduleIds);
+                $this->copyItemToOwners($parentSchedule, $item, $this->buildChildItemData($item, $parentLesson, $childLesson, $semester, $academicYear), $childLesson, $affectedScheduleIds);
                 continue;
             }
 
@@ -251,7 +225,7 @@ class ScheduleSyncService extends BaseService
                     $partialItem->id         = null; // yeni kayıt
                     $partialItem->start_time = $slotStart->format('H:i:s');
                     $partialItem->end_time   = $slotEnd->format('H:i:s');
-                    $this->copyItemToOwners($parentSchedule, $partialItem, $this->buildChildItemData($item, $parentLesson, $childLesson), $childLesson, $affectedScheduleIds);
+                    $this->copyItemToOwners($parentSchedule, $partialItem, $this->buildChildItemData($item, $parentLesson, $childLesson, $semester, $academicYear), $childLesson, $affectedScheduleIds);
                 }
 
                 $slotStart = clone $slotEnd;
@@ -370,9 +344,11 @@ class ScheduleSyncService extends BaseService
      * @param ScheduleItem $item
      * @param Lesson       $parentLesson
      * @param Lesson       $childLesson
+     * @param string       $semester
+     * @param string       $academicYear
      * @return array
      */
-    private function buildChildItemData(ScheduleItem $item, Lesson $parentLesson, Lesson $childLesson): array
+    private function buildChildItemData(ScheduleItem $item, Lesson $parentLesson, Lesson $childLesson, string $semester, string $academicYear): array
     {
         $classroomId = null;
         $lecturerId = null;
@@ -397,9 +373,6 @@ class ScheduleSyncService extends BaseService
         }
 
         if (!$lecturerId) {
-            $semester = getSettingValue('semester');
-            $academicYear = getSettingValue('academic_year');
-
             /** @var LessonAssignment|null $assignment */
             $assignment = (new LessonAssignment())->get()->where([
                 'lesson_id' => $parentLesson->id,

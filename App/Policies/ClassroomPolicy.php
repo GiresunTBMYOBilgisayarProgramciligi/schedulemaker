@@ -10,6 +10,8 @@ use App\Enums\UserRole;
 
 class ClassroomPolicy extends BasePolicy
 {
+    protected const PARENT_FIELDS = ['building_id'];
+
     /**
      * Derslik listesini görme yetkisi
      */

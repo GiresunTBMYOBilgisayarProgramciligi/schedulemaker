@@ -79,7 +79,9 @@ class DepartmentController extends Controller
         $dto = (new DepartmentValidator())->getDTO($requestData);
 
         // DTO'dan Model'e aktar
+        $stored = clone $department;
         $department->fill(array_merge(['id' => $requestData['id']], $dto->toArray()));
+        Gate::authorize('relocate', $stored, "Bölümü seçilen birime taşımak için yetkiniz yok.", $department);
 
         (new DepartmentService())->updateDepartment($department);
 

@@ -187,6 +187,12 @@ class UserImporter
                     } elseif ($userDTO->role->value !== $user->role
                         && !Gate::check('assign_role', User::class, $userDTO->role)) {
                         $rowErrors[] = "Bu kullanıcıya '{$role}' rolünü atama yetkiniz yok.";
+                    } else {
+                        $updated = clone $user;
+                        $updated->fill($userData);
+                        if (!Gate::check('relocate', $user, $updated)) {
+                            $rowErrors[] = "Kullanıcıyı bu birime/bölüme/programa taşıma yetkiniz yok.";
+                        }
                     }
                 } else {
                     if (!Gate::check(PermissionType::CREATE->value, User::class, $userDTO)) {

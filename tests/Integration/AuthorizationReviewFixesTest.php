@@ -3,9 +3,13 @@
 namespace Tests\Integration;
 
 use App\Controllers\AdminPageController;
+use App\Controllers\BuildingController;
 use App\Controllers\BulkActionController;
+use App\Controllers\ClassroomController;
+use App\Controllers\DepartmentController;
 use App\Controllers\LessonController;
 use App\Controllers\PermissionController;
+use App\Controllers\ProgramController;
 use App\Controllers\ScheduleController;
 use App\Controllers\SettingsController;
 use App\Controllers\UserController;
@@ -521,5 +525,216 @@ class AuthorizationReviewFixesTest extends BaseTestCase
 
         $this->assertTrue($policy->create($submanager, null, (object) ['department_id' => $this->own['dept']]));
         $this->assertFalse($policy->create($submanager, null, (object) ['department_id' => $this->other['dept']]));
+    }
+
+    // --- Taşımada hedef yetkisi ---
+
+    private function parentOf(string $table, string $field, int $id): ?int
+    {
+        $value = $this->scalar("SELECT $field FROM $table WHERE id = ?", $id);
+        return $value === null ? null : (int) $value;
+    }
+
+    /** @return array{0: int, 1: int} Kendi ve diğer birimin binası */
+    private function makeBuildings(): array
+    {
+        return array_map(fn(array $place) => $this->insert('buildings', ['name' => 'B' . uniqid(), 'unit_id' => $place['unit']]), [$this->own, $this->other]);
+    }
+
+    public function testRecordsCannotBeMovedToOtherUnit(): void
+    {
+        [$ownBuilding, $otherBuilding] = $this->makeBuildings();
+        $second = $this->insert('buildings', ['name' => 'B' . uniqid(), 'unit_id' => $this->own['unit']]);
+        $secondDept = $this->insert('departments', ['name' => 'D' . uniqid(), 'unit_id' => $this->own['unit'], 'active' => 1]);
+        $classroom = $this->insert('classrooms', ['name' => 'D1', 'building_id' => $ownBuilding, 'class_size' => 10, 'exam_size' => 5, 'type' => 1]);
+        $this->actAs($this->makeUser('submanager'));
+
+        $cases = [
+            // tablo, alan, id, yabancı hedef, izinli hedef, controller, form, toplu uç
+            ['programs', 'department_id', $this->own['prog'], $this->other['dept'], $secondDept, new ProgramController(), ['name' => 'Program', 'active' => 1], 'bulkUpdatePrograms'],
+            ['classrooms', 'building_id', $classroom, $otherBuilding, $second, new ClassroomController(), ['name' => 'D1', 'class_size' => 10, 'exam_size' => 5, 'type' => 1], 'bulkUpdateClassrooms'],
+            ['departments', 'unit_id', $this->own['dept'], $this->other['unit'], null, new DepartmentController(), ['name' => 'Bölüm', 'active' => 1], 'bulkUpdateDepartments'],
+            ['buildings', 'unit_id', $ownBuilding, $this->other['unit'], null, new BuildingController(), ['name' => 'Bina'], 'bulkUpdateBuildings'],
+        ];
+        foreach ($cases as [$table, $field, $id, $foreign, $allowed, $controller, $form, $bulk]) {
+            $before = $this->parentOf($table, $field, $id);
+
+            $this->assertDenied(fn() => $controller->update(['id' => $id, $field => $foreign] + $form), $table);
+            $res = (new BulkActionController())->$bulk(['ids' => [$id], 'fields' => [$field => $foreign]]);
+            $this->assertSame([], $res['details']['success'], "$table toplu güncelleme");
+            $this->assertSame($before, $this->parentOf($table, $field, $id), "$table taşınmamalı");
+
+            $this->assertSame('success', $controller->update(['id' => $id, $field => $before] + $form)['status'], "$table yerinde güncellenebilmeli");
+            if ($allowed) {
+                $controller->update(['id' => $id, $field => $allowed] + $form);
+                $this->assertSame($allowed, $this->parentOf($table, $field, $id), "$table kendi biriminde taşınabilmeli");
+            }
+        }
+    }
+
+    public function testDepartmentHeadCannotMoveProgramToOtherDepartment(): void
+    {
+        $this->actAs($this->makeUser('department_head'));
+        $form = ['id' => $this->own['prog'], 'name' => 'Yeni Ad', 'active' => 1];
+
+        $this->assertDenied(fn() => (new ProgramController())->update(['department_id' => $this->other['dept']] + $form));
+        $this->assertSame('success', (new ProgramController())->update(['department_id' => $this->own['dept']] + $form)['status']);
+    }
+
+    public function testExplicitPermissionAllowsMovingToOtherUnit(): void
+    {
+        $caller = $this->makeUser('submanager');
+        $this->grant($caller, 'units', $this->other['unit'], 'manage_unit');
+        $this->actAs($caller);
+
+        (new ProgramController())->update(['id' => $this->own['prog'], 'name' => 'P', 'active' => 1, 'department_id' => $this->other['dept']]);
+        $this->assertSame($this->other['dept'], $this->parentOf('programs', 'department_id', $this->own['prog']));
+        (new DepartmentController())->update(['id' => $this->own['dept'], 'name' => 'Bölüm', 'active' => 1, 'unit_id' => $this->other['unit']]);
+        $this->assertSame($this->other['unit'], $this->parentOf('departments', 'unit_id', $this->own['dept']));
+    }
+
+    public function testUserCannotBeMovedToOtherUnit(): void
+    {
+        foreach (['submanager', 'department_head'] as $role) {
+            $target = $this->makeUser('lecturer');
+            $mail = (new User())->find($target)->mail;
+            $this->actAs($this->makeUser($role));
+            $form = $this->userForm($target, 'lecturer');
+
+            $this->assertDenied(fn() => (new UserController())->update(['department_id' => $this->other['dept']] + $form), "$role: bölüm");
+            $this->assertDenied(fn() => (new UserController())->update(['unit_id' => $this->other['unit']] + $form), "$role: birim");
+            $this->assertDenied(fn() => (new UserController())->update(['program_id' => $this->other['prog']] + $form), "$role: program");
+            foreach (['unit_id' => 'unit', 'department_id' => 'dept', 'program_id' => 'prog'] as $field => $key) {
+                $res = (new BulkActionController())->bulkUpdateUsers(['ids' => [$target], 'fields' => [$field => $this->other[$key]]]);
+                $this->assertSame([], $res['details']['success'], "$role: toplu $field");
+            }
+            $this->assertSame(1, $this->import($mail, UserRole::Lecturer, $this->other)['errorCount'], "$role: Excel");
+            $this->assertSame($this->own['dept'], $this->parentOf('users', 'department_id', $target));
+
+            $this->assertSame('success', (new UserController())->update(['program_id' => $this->own['prog']] + $form)['status'], "$role: kendi programı");
+            $this->assertSame($this->own['prog'], $this->parentOf('users', 'program_id', $target));
+        }
+    }
+
+    /** Birimi olmayan müdür yardımcısı tüm birimlerde yetkili sayılır; bu yetki birimi silerek alınamamalı. */
+    public function testUnitCannotBeClearedToGainAllUnits(): void
+    {
+        $caller = $this->makeUser('submanager');
+        $this->actAs($caller);
+        $this->assertDenied(fn() => (new UserController())->update(['unit_id' => null] + $this->userForm($caller, 'submanager')));
+        (new BulkActionController())->bulkUpdateUsers(['ids' => [$caller], 'fields' => ['unit_id' => '']]);
+        $this->assertSame($this->own['unit'], $this->parentOf('users', 'unit_id', $caller));
+
+        $this->actAs($this->makeUser('manager'));
+        $this->assertDenied(fn() => (new UserController())->store(['name' => 'Yeni', 'last_name' => 'Kisi',
+            'mail' => uniqid('n') . '@test.com', 'role' => 'submanager', 'unit_id' => null, 'department_id' => $this->own['dept']]));
+    }
+
+    public function testLessonCannotBeMovedToOtherUnit(): void
+    {
+        $secondProg = $this->insert('programs', ['name' => 'P' . uniqid(), 'department_id' => $this->own['dept'], 'active' => 1]);
+        foreach (['submanager', 'department_head'] as $role) {
+            $lesson = $this->makeLesson();
+            $this->actAs($this->makeUser($role));
+            $move = fn(array $fields) => (new LessonService())->updateLessonData($lesson, \App\DTOs\LessonDTO::fromArray($fields), false);
+
+            $this->assertDenied(fn() => $move(['department_id' => $this->other['dept'], 'program_id' => $this->other['prog']]), $role);
+            $this->assertDenied(fn() => $move(['program_id' => $this->other['prog']]), "$role: yalnızca program");
+            $res = (new BulkActionController())->bulkUpdateLessons(['ids' => [$lesson], 'fields' => ['program_id' => $this->other['prog']]]);
+            $this->assertSame([], $res['details']['success']);
+            $this->assertSame($this->own['prog'], $this->parentOf('lessons', 'program_id', $lesson));
+
+            $move(['program_id' => $secondProg]);
+            $this->assertSame($secondProg, $this->parentOf('lessons', 'program_id', $lesson));
+        }
+    }
+
+    /** Kendi bölümünü gönderip programı başka birimden seçmek ekleme denetimini aşmamalı. */
+    public function testLessonCannotBeCreatedInForeignProgramWithOwnDepartment(): void
+    {
+        foreach (['submanager', 'department_head'] as $role) {
+            $this->actAs($this->makeUser($role));
+            $check = fn(int $dept, int $prog) => Gate::check('create', \App\Models\Lesson::class, (object) ['department_id' => $dept, 'program_id' => $prog]);
+            $this->assertFalse($check($this->own['dept'], $this->other['prog']), $role);
+            $this->assertTrue($check($this->own['dept'], $this->own['prog']), $role);
+        }
+    }
+
+    /** Yalnızca program düzeyinde yetkisi olan, o programa (ve bölümüne) ders ekleyebilmeye devam etmeli. */
+    public function testProgramLevelPermissionStillAllowsCreatingLesson(): void
+    {
+        $clerk = $this->makeUser('lecturer', $this->other);
+        $this->grant($clerk, 'programs', $this->own['prog'], 'manage_lessons');
+        $this->actAs($clerk);
+        $this->assertTrue(Gate::check('create', \App\Models\Lesson::class, (object) ['department_id' => $this->own['dept'], 'program_id' => $this->own['prog']]));
+    }
+
+    // --- Yayın bildirimlerinin kapsamı ---
+
+    private function queueChange(array $place, int $lecturerId): int
+    {
+        return $this->insert('schedule_changes_queue', [
+            'schedule_id' => $this->makeSchedule('program', $this->insert('programs', ['name' => uniqid('P'), 'department_id' => $place['dept'], 'active' => 1])),
+            'lecturer_id' => $lecturerId,
+            'action_type' => 'move', 'detail' => 'Değişiklik',
+        ]);
+    }
+
+    public function testPendingChangesAreLimitedToManagedSchedules(): void
+    {
+        $this->getDb()->prepare('UPDATE departments SET chairperson_id = ? WHERE id = ?')
+            ->execute([$head = $this->makeUser('department_head'), $this->own['dept']]);
+
+        foreach ([$this->makeUser('submanager'), $head] as $caller) {
+            // Aynı hocanın hem kendi hem diğer birimin programında bekleyen değişikliği var
+            $lecturer = $this->makeUser('lecturer');
+            $foreign = $this->makeUser('lecturer', $this->other);
+            $ownChange = $this->queueChange($this->own, $lecturer);
+            $otherChanges = [$this->queueChange($this->other, $lecturer), $this->queueChange($this->other, $foreign)];
+            $this->actAs($caller);
+
+            $pending = (new ScheduleController())->getPendingScheduleChanges();
+            $this->assertSame([$lecturer], array_column($pending['lecturers'], 'id'));
+            $this->assertSame(1, $pending['total_changes']);
+
+            $this->assertSame('info', (new ScheduleController())->notifyScheduleChanges(['lecturer_ids' => [$foreign]])['status']);
+            $this->assertSame('success', (new ScheduleController())->notifyScheduleChanges([])['status']);
+            $exists = fn(int $id) => $this->scalar('SELECT id FROM schedule_changes_queue WHERE id = ?', $id) !== null;
+            $this->assertFalse($exists($ownChange));
+            foreach ($otherChanges as $id) {
+                $this->assertTrue($exists($id), 'Diğer birimin bildirimi kuyrukta kalmalı');
+            }
+            $this->assertNull($this->scalar('SELECT id FROM mail_queue WHERE to_email = ?', (new User())->find($foreign)->mail));
+        }
+    }
+
+    public function testClassroomOfOtherUnitCannotBePublished(): void
+    {
+        [$ownBuilding, $otherBuilding] = $this->makeBuildings();
+        $scheduleOf = fn(int $building) => (new \App\Models\Schedule())->find($this->makeSchedule('classroom',
+            $this->insert('classrooms', ['name' => 'D' . uniqid(), 'building_id' => $building, 'class_size' => 10, 'exam_size' => 5, 'type' => 1])));
+        $this->actAs($this->makeUser('submanager'));
+
+        $this->assertTrue(Gate::check('publish_schedule', $scheduleOf($ownBuilding)));
+        $this->assertFalse(Gate::check('publish_schedule', $scheduleOf($otherBuilding)));
+    }
+
+    /** Birimin tek programında yetkisi olan kullanıcı, birimin tüm hocalarına yayın e-postası gönderememeli. */
+    public function testPartialScopePublishDoesNotNotifyWholeUnit(): void
+    {
+        $secondProg = $this->insert('programs', ['name' => 'P' . uniqid(), 'department_id' => $this->own['dept'], 'active' => 1]);
+        $lecturer = $this->makeUser('lecturer');
+        foreach ([$this->own['prog'], $secondProg] as $prog) {
+            $this->makeItem($this->makeSchedule('program', $prog), $this->makeLesson(['prog' => $prog] + $this->own));
+        }
+        $clerk = $this->makeUser('user', $this->other);
+        $this->grant($clerk, 'programs', $this->own['prog'], 'publish_schedule');
+        $this->actAs($clerk);
+
+        $res = (new \App\Services\Schedule\SchedulePublishService())
+            ->bulkPublishByScope('unit', $this->own['unit'], self::SEMESTER, self::YEAR, 'lesson');
+        $this->assertSame(1, $res['count']);
+        $this->assertSame(0, $res['staff_notified']);
+        $this->assertNull($this->scalar('SELECT id FROM mail_queue WHERE to_email = ?', (new User())->find($lecturer)->mail));
     }
 }

@@ -10,6 +10,8 @@ use App\Enums\UserRole;
 
 class BuildingPolicy extends BasePolicy
 {
+    protected const PARENT_FIELDS = ['unit_id'];
+
     /**
      * Bina listesini görme yetkisi
      */

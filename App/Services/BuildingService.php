@@ -301,8 +301,13 @@ class BuildingService extends BaseService
                     continue;
                 }
 
+                $stored = clone $building;
                 foreach ($dto->fields as $fieldName => $fieldValue) {
                     $building->{$fieldName} = $fieldValue === '' ? null : $fieldValue;
+                }
+                if (!Gate::check('relocate', $stored, $building)) {
+                    $failed[$id] = "Seçilen hedefe taşıma yetkiniz yok.";
+                    continue;
                 }
 
                 $this->updateBuilding($building);

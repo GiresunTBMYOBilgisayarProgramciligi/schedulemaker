@@ -102,7 +102,9 @@ class BuildingController extends Controller
         Gate::authorize(PermissionType::UPDATE->value, $building, 'Bina güncelleme yetkiniz yok');
 
         $dto = (new BuildingValidator())->getDTO($requestData);
+        $stored = clone $building;
         $building->fill(array_merge(['id' => $requestData['id']], $dto->toArray()));
+        Gate::authorize('relocate', $stored, "Binayı seçilen birime taşımak için yetkiniz yok.", $building);
         (new BuildingService())->updateBuilding($building);
 
         return [

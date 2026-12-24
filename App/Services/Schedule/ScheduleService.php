@@ -528,6 +528,8 @@ class ScheduleService extends BaseService
     protected function determineOwnersFromItem(ScheduleItem $item, array $lessonIds): array
     {
         $owners = [];
+        $schedule = $item->schedule ?? (new Schedule())->find($item->schedule_id);
+        $termOptions = ['semester' => $schedule?->semester, 'academic_year' => $schedule?->academic_year];
 
         // Item'ın slotData'sından bilgi çek
         $slotDatas = $item->getSlotDatas();
@@ -577,7 +579,7 @@ class ScheduleService extends BaseService
             if (!empty($lesson->parentLesson)) {
                 $parent = (new Lesson())
                     ->where(['id' => $lesson->parentLesson->id])
-                    ->with(['childLessons'])
+                    ->with(['childLessons' => $termOptions])
                     ->first();
 
                 if ($parent) {

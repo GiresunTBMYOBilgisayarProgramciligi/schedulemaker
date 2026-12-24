@@ -234,7 +234,12 @@ class LessonScheduleJsonExporter implements ScheduleExporterInterface
             'program_id'  => $programId,
             'semester_no' => $semesterNo,
             'type'        => LessonType::INTERNSHIP->value,
-        ])->with(['lecturer', 'program', 'building', 'childLessons'])->all();
+        ])->with([
+            'lecturer' => ['semester' => $semester, 'academic_year' => $academicYear],
+            'program',
+            'building',
+            'childLessons' => ['semester' => $semester, 'academic_year' => $academicYear],
+        ])->all();
 
         if (empty($internshipLessons)) {
             return;

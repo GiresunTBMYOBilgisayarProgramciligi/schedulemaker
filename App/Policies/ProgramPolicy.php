@@ -11,6 +11,8 @@ use App\Enums\UserRole;
 
 class ProgramPolicy extends BasePolicy
 {
+    protected const PARENT_FIELDS = ['department_id'];
+
     /**
      * Program listesini görme yetkisi
      */

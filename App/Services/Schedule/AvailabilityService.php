@@ -665,7 +665,10 @@ class AvailabilityService extends BaseService
 
         $lesson = (new Lesson())->where([
             'id' => $dto->lesson_id,
-        ])->with(['program', 'childLessons'])->first() ?: throw new Exception("Ders bulunamadı");
+        ])->with([
+            'program',
+            'childLessons' => ['semester' => $dto->semester, 'academic_year' => $dto->academic_year],
+        ])->first() ?: throw new Exception("Ders bulunamadı");
         $program = $lesson->program ?: ($lesson->program_id ? (new Program())->find($lesson->program_id) : null);
 
         $slots = $this->timelineManager->getTimeSlots($dto->type);

@@ -3,8 +3,6 @@
 namespace App\Policies;
 
 use App\Core\Gate;
-use App\Models\Department;
-use App\Models\Program;
 use App\Models\User;
 use App\Enums\PermissionType;
 use App\Enums\UserRole;
@@ -126,40 +124,77 @@ class UserPolicy extends BasePolicy
         }
 
         // UserDTO alanları camelCase'tir (unitId, departmentId, programId)
-        $unitId = $userData->unitId ?? null;
-        $departmentId = $userData->departmentId ?? null;
-        $programId = $userData->programId ?? null;
-
-        if ($user->role === 'manager' || $user->role === 'submanager') {
-            $targetUnitIds = array_filter([
-                $unitId ?: null,
-                $departmentId ? ((new Department())->find($departmentId)?->unit_id ?? 0) : null,
-                $programId ? ((new Department())->find((new Program())->find($programId)?->department_id ?? 0)?->unit_id ?? 0) : null,
-            ], fn($id) => $id !== null);
-            // Hedef verilmemişse genel ekleme yetkisi sorulmuştur; verilmişse tümü kendi biriminde olmalı
-            if (!is_null($user->unit_id) && array_filter($targetUnitIds, fn($id) => $id != $user->unit_id) === []) {
-                return true;
-            }
-            if ($targetUnitIds === []) {
-                return false;
-            }
-            // Kendi birimi dışındaysa aşağıda açıkça verilmiş yetkisine bakılır
+        $placement = [
+            'unit_id' => $userData->unitId ?? null,
+            'department_id' => $userData->departmentId ?? null,
+            'program_id' => $userData->programId ?? null,
+        ];
+        if (isset($userData->role) && !$this->canGrantAllUnits($user, $userData->role, $placement['unit_id'])) {
+            return false;
         }
 
-        if ($user->role === 'department_head' && $departmentId) {
-             return $user->department_id == $departmentId;
+        $targets = $this->placementTargets($placement);
+        if ($targets === []) {
+            // Hedef verilmemiş: genel ekleme yetkisi soruluyor
+            return $this->hasExactRole($user, UserRole::Manager, UserRole::SubManager)
+                ? !is_null($user->unit_id)
+                : $this->hasCascadePermission($user, PermissionType::MANAGE_USERS->value);
         }
 
-        if ($departmentId || $programId || $unitId) {
-            // Kullanıcıları yönetme özel yetkisi (Birim, Bölüm veya Program bazında)
-            return $this->hasCascadePermission($user, PermissionType::MANAGE_USERS->value, null, [
-                'unit_id' => $unitId,
-                'department_id' => $departmentId,
-                'program_id' => $programId
-            ]);
+        return $this->canPlaceInAll($user, $targets);
+    }
+
+    /**
+     * Kullanıcının kadrosunu (birim/bölüm/program) değiştirme yetkisi; yalnızca değişen alanların hedefi denetlenir.
+     */
+    public function relocate(User $user, $stored, $updated = null): bool
+    {
+        $wasAllUnits = $this->coversAllUnits($stored->role, $stored->unit_id);
+        if (!$wasAllUnits && !$this->canGrantAllUnits($user, $updated->role, $updated->unit_id)) {
+            return false;
         }
 
-        return $this->hasCascadePermission($user, PermissionType::MANAGE_USERS->value);
+        $placementOf = static fn(object $u): array => [
+            'unit_id' => $u->unit_id, 'department_id' => $u->department_id, 'program_id' => $u->program_id,
+        ];
+        $targets = $this->placementTargets($placementOf($updated), $placementOf($stored));
+        return $this->canPlaceInAll($user, $targets);
+    }
+
+    /**
+     * Birimi olmayan müdür/müdür yardımcısı tüm birimlerin programında yetkilidir (bkz. SchedulePolicy).
+     */
+    private function coversAllUnits(UserRole|string|null $role, ?int $unitId): bool
+    {
+        $role = $role instanceof UserRole ? $role->value : $role;
+        return empty($unitId) && in_array($role, [UserRole::Manager->value, UserRole::SubManager->value], true);
+    }
+
+    /**
+     * Birimle sınırlı kullanıcı, birim alanını boş bırakarak kendine veya başkasına tüm birimlerde yetki veremez.
+     */
+    private function canGrantAllUnits(User $user, UserRole|string|null $role, ?int $unitId): bool
+    {
+        return !$this->coversAllUnits($role, $unitId) || $this->coversAllUnits($user->role, $user->unit_id);
+    }
+
+    /**
+     * Kullanıcı bu birime/bölüme/programa personel ekleyebilir mi?
+     */
+    protected function canPlaceIn(User $user, array $target): bool
+    {
+        if ($this->hasExactRole($user, UserRole::Manager, UserRole::SubManager)
+            && !is_null($user->unit_id) && $user->unit_id == $target['unit_id']) {
+            return true;
+        }
+        // Kendi birimi dışındaysa aşağıda açıkça verilmiş yetkisine bakılır
+
+        if ($user->role === UserRole::DepartmentHead->value && $target['department_id']) {
+            return $user->department_id == $target['department_id'];
+        }
+
+        // Kullanıcıları yönetme özel yetkisi (Birim, Bölüm veya Program bazında)
+        return $this->hasCascadePermission($user, PermissionType::MANAGE_USERS->value, null, $target);
     }
 
     /**

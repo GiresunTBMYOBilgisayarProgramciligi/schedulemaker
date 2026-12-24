@@ -4,7 +4,9 @@ namespace Tests\Integration;
 
 use Tests\BaseTestCase;
 use App\Services\Schedule\SchedulePublishService;
+use App\Middlewares\AuthMiddleware;
 use App\Models\Schedule;
+use App\Models\User;
 
 class SchedulePublishServiceTest extends BaseTestCase
 {
@@ -14,6 +16,12 @@ class SchedulePublishServiceTest extends BaseTestCase
     {
         parent::setUp();
         $this->service = new SchedulePublishService();
+
+        // Bekleyen değişiklikler oturumdaki kullanıcının yetkisine göre süzülür
+        $admin = $this->insert('users', ['name' => 'Test', 'last_name' => 'Admin', 'mail' => uniqid('admin') . '@test.com', 'role' => 'admin']);
+        $ref = new \ReflectionClass(AuthMiddleware::class);
+        $ref->getProperty('currentUser')->setValue(null, (new User())->find($admin));
+        $ref->getProperty('isResolved')->setValue(null, true);
     }
 
     public function testTogglePublish(): void

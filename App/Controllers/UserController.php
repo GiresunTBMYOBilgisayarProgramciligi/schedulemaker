@@ -82,7 +82,15 @@ class UserController extends Controller
                 Gate::authorize('assign_role', User::class, "Bu rolü atama yetkiniz yok.", $dto->role);
             }
 
-            // 3. Service'e gönder (Fill işlemi servise devredildi)
+            // 3. Kadro değişiyorsa hedef birim/bölüm/programda yetki aranır
+            $updated = clone $user;
+            $updated->role = $dto->role->value;
+            $updated->unit_id = $dto->unitId;
+            $updated->department_id = $dto->departmentId;
+            $updated->program_id = $dto->programId;
+            Gate::authorize('relocate', $user, "Kullanıcıyı seçilen birime/bölüme/programa taşıma yetkiniz yok.", $updated);
+
+            // 4. Service'e gönder (Fill işlemi servise devredildi)
             (new UserService())->updateUserData($requestData['id'], $dto);
 
             return [

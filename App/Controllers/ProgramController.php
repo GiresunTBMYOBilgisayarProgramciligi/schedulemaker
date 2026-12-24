@@ -77,7 +77,9 @@ class ProgramController extends Controller
         $dto = (new ProgramValidator())->getDTO($requestData);
 
         // DTO'dan Model'e aktar
+        $stored = clone $program;
         $program->fill(array_merge(['id' => $requestData['id']], $dto->toArray()));
+        Gate::authorize('relocate', $stored, "Programı seçilen bölüme taşımak için yetkiniz yok.", $program);
 
         (new ProgramService())->updateProgram($program);
 

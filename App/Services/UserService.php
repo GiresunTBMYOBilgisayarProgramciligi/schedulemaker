@@ -529,8 +529,13 @@ class UserService extends BaseService
                     }
                 }
 
+                $stored = clone $user;
                 foreach ($dto->fields as $fieldName => $fieldValue) {
                     $user->{$fieldName} = $fieldValue === '' ? null : $fieldValue;
+                }
+                if (!Gate::check('relocate', $stored, $user)) {
+                    $failed[$id] = "Seçilen hedefe taşıma yetkiniz yok.";
+                    continue;
                 }
 
                 // Şifre güncellenmemeli, null bırakılıyor

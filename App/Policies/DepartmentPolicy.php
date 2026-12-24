@@ -10,6 +10,8 @@ use App\Enums\UserRole;
 
 class DepartmentPolicy extends BasePolicy
 {
+    protected const PARENT_FIELDS = ['unit_id'];
+
     /**
      * Bölüm listesini görme yetkisi
      */
@@ -50,10 +52,13 @@ class DepartmentPolicy extends BasePolicy
     public function create(User $user, $model = null, $departmentData = null): bool
     {
         if ($this->hasRole($user, UserRole::SubManager)) {
-            if (isset($departmentData->unit_id)) {
-                return !is_null($user->unit_id) && $user->unit_id == $departmentData->unit_id;
+            if (!isset($departmentData->unit_id)) {
+                return !is_null($user->unit_id);
             }
-            return !is_null($user->unit_id);
+            if (!is_null($user->unit_id) && $user->unit_id == $departmentData->unit_id) {
+                return true;
+            }
+            // Kendi birimi dışındaysa aşağıda açıkça verilmiş yetkisine bakılır
         }
 
         // Eğer $departmentData ile unit_id geldiyse, o birim için MANAGE_DEPARTMENT yetkisi var mı?

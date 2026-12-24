@@ -26,6 +26,7 @@ use function App\Helpers\getSettingValue;
 use function App\Helpers\getSemesterNumbers;
 use App\Repositories\UserAffiliationRepository;
 use App\Repositories\LessonRepository;
+use App\Repositories\ScheduleRepository;
 use App\Repositories\ScheduleItemRepository;
 use App\Repositories\ProgramRepository;
 use App\Repositories\LessonAssignmentRepository;
@@ -148,6 +149,11 @@ class LessonService extends BaseService
 
             return $this->updateLesson($lessonFromDb);
         } else {
+            // Bölüm/program değişiyorsa hedefte de yetki aranır (aşağıdaki birleştirme yolu dahil)
+            $updated = clone $lessonFromDb;
+            $updated->fill($dto->toArray());
+            Gate::authorize('relocate', $lessonFromDb, "Dersi seçilen bölüme/programa taşıma yetkiniz yok.", $updated);
+
             // program_id değişiyorsa, hedef programda aynı code+group_no kombinasyonu var mı kontrol et
             if (!empty($dto->program_id) && $dto->program_id !== $lessonFromDb->program_id) {
                 $targetCode    = $dto->code ?? $lessonFromDb->code;
@@ -549,11 +555,11 @@ class LessonService extends BaseService
 
             // Parent'ın mevcut programları child ve taşınan alt dersler için kopyalanır
             $syncService = new ScheduleSyncService();
-            $syncService->syncChildScheduleFromParent($parentLesson, $childLesson, $slotsToSkip);
+            $syncService->syncChildScheduleFromParent($parentLesson, $childLesson, $dto->semester, $dto->academicYear, $slotsToSkip);
             foreach ($moved['lesson'] ?? [] as $grandChildId) {
                 $grandChild = (new Lesson())->find($grandChildId);
                 if ($grandChild) {
-                    $syncService->syncChildScheduleFromParent($parentLesson, $grandChild, $slotsToSkip);
+                    $syncService->syncChildScheduleFromParent($parentLesson, $grandChild, $dto->semester, $dto->academicYear, $slotsToSkip);
                 }
             }
             foreach ($examRoots as $type => $rootId) {
@@ -900,30 +906,7 @@ class LessonService extends BaseService
         $academicYear = $dto->academicYear !== '' ? $dto->academicYear : getSettingValue('academic_year');
 
         // Parent'ın ders programı var mı?
-        $parentSchedule = (new Schedule())
-            ->get()
-            ->where([
-                'owner_type' => OwnerType::LESSON->value,
-                'owner_id' => $parentLesson->id,
-                'type' => 'lesson',
-                'semester' => $semester,
-                'academic_year' => $academicYear,
-            ])
-            ->with(['items'])
-            ->first();
-
-        // Dönem bazlı bulunamazsa genel lesson schedule'ı dene
-        if (!$parentSchedule) {
-            $parentSchedule = (new Schedule())
-                ->get()
-                ->where([
-                    'owner_type' => OwnerType::LESSON->value,
-                    'owner_id' => $parentLesson->id,
-                    'type' => 'lesson',
-                ])
-                ->with(['items'])
-                ->first();
-        }
+        $parentSchedule = (new ScheduleRepository())->findLessonScheduleWithItems((int) $parentLesson->id, $semester, $academicYear);
 
         $duration = (int) getSettingValue('duration', 'lesson', 50); // dakika
         $break = (int) getSettingValue('break', 'lesson', 10);    // dakika
@@ -1085,30 +1068,7 @@ class LessonService extends BaseService
         string $semester,
         string $academicYear
     ): void {
-        $parentSchedule = (new Schedule())
-            ->get()
-            ->where([
-                'owner_type'    => OwnerType::LESSON->value,
-                'owner_id'      => $parentLesson->id,
-                'type'          => 'lesson',
-                'semester'      => $semester,
-                'academic_year' => $academicYear,
-            ])
-            ->with(['items'])
-            ->first();
-
-        if (!$parentSchedule) {
-            $parentSchedule = (new Schedule())
-                ->get()
-                ->where([
-                    'owner_type' => OwnerType::LESSON->value,
-                    'owner_id'   => $parentLesson->id,
-                    'type'       => 'lesson',
-                ])
-                ->with(['items'])
-                ->first();
-        }
-
+        $parentSchedule = (new ScheduleRepository())->findLessonScheduleWithItems((int) $parentLesson->id, $semester, $academicYear);
         if (!$parentSchedule || empty($parentSchedule->items)) {
             return;
         }

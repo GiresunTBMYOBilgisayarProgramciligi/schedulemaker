@@ -70,7 +70,9 @@ class ClassroomController extends Controller
             $dto = (new ClassroomValidator())->getDTO($requestData);
             
             // DTO'dan Model'e aktar
+            $stored = clone $classroom;
             $classroom->fill(array_merge(['id' => $requestData['id']], $dto->toArray()));
+            Gate::authorize('relocate', $stored, "Dersliği seçilen binaya taşımak için yetkiniz yok.", $classroom);
 
             (new ClassroomService())->updateClassroom($classroom);
 

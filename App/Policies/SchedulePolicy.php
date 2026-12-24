@@ -247,15 +247,31 @@ class SchedulePolicy extends BasePolicy
                 break;
 
             case 'classroom':
+                // Yetki dersliğin birimine göre aranır; birim verilmezse müdür yardımcısı her birimin dersliğini yayınlayabiliyordu
+                $unit = (new Classroom())->find($schedule->owner_id)?->getUnit();
                 if ($this->hasRole($user, UserRole::SubManager)) {
-                    if (is_null($user->unit_id) || $user->role === 'admin') return true;
-                    $classroom = (new Classroom())->where(["id" => $schedule->owner_id])->with(['building'])->first();
-                    if ($classroom && $classroom->building && $classroom->building->unit_id == $user->unit_id) return true;
+                    if (is_null($user->unit_id)) return true;
+                    if ($unit && $unit->id == $user->unit_id) return true;
                 }
-                if ($this->hasCascadePermission($user, PermissionType::PUBLISH_SCHEDULE->value, null)) return true;
+                if ($this->hasCascadePermission($user, PermissionType::PUBLISH_SCHEDULE->value, $unit)) return true;
                 break;
         }
 
         return false;
+    }
+
+    /**
+     * Yayınlanmış programdaki bekleyen değişiklikleri görme ve hocalara bildirme yetkisi:
+     * programı yayınlayabilenler ile programı yönetebilen bölüm başkanı ve üstü roller.
+     */
+    public function notify_changes(User $user, Schedule $schedule): bool
+    {
+        if ($this->publish_schedule($user, $schedule)) {
+            return true;
+        }
+        // Derslik programını düzenleme yetkisi birime bağlı değildir, bildirim için yeterli sayılmaz
+        return $schedule->owner_type !== 'classroom'
+            && $this->hasRole($user, UserRole::DepartmentHead)
+            && $this->update($user, $schedule);
     }
 }

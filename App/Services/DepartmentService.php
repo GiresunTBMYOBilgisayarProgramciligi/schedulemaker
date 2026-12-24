@@ -330,8 +330,13 @@ class DepartmentService extends BaseService
                     continue;
                 }
 
+                $stored = clone $department;
                 foreach ($dto->fields as $fieldName => $fieldValue) {
                     $department->{$fieldName} = $fieldValue === '' ? null : $fieldValue;
+                }
+                if (!Gate::check('relocate', $stored, $department)) {
+                    $failed[$id] = "Seçilen hedefe taşıma yetkiniz yok.";
+                    continue;
                 }
 
                 $this->updateDepartment($department);

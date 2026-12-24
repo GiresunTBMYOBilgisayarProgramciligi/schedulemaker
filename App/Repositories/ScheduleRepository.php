@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Enums\OwnerType;
 use App\Models\Schedule;
 use Exception;
 
@@ -200,6 +201,23 @@ class ScheduleRepository extends BaseRepository
         $stmt->execute($params);
 
         return $stmt->rowCount();
+    }
+
+    /**
+     * Dersin verilen dönemdeki ders programını öğeleriyle getirir. Programı o dönemde yoksa null döner;
+     * başka bir dönemin programına düşülmez.
+     *
+     * @throws Exception
+     */
+    public function findLessonScheduleWithItems(int $lessonId, string $semester, string $academicYear): ?Schedule
+    {
+        return (new Schedule())->get()->where([
+            'owner_type'    => OwnerType::LESSON->value,
+            'owner_id'      => $lessonId,
+            'type'          => 'lesson',
+            'semester'      => $semester,
+            'academic_year' => $academicYear,
+        ])->with(['items'])->first();
     }
 
     /**

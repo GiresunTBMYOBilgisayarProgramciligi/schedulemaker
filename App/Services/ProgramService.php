@@ -376,8 +376,13 @@ class ProgramService extends BaseService
                     continue;
                 }
 
+                $stored = clone $program;
                 foreach ($dto->fields as $fieldName => $fieldValue) {
                     $program->{$fieldName} = $fieldValue === '' ? null : $fieldValue;
+                }
+                if (!Gate::check('relocate', $stored, $program)) {
+                    $failed[$id] = "Seçilen hedefe taşıma yetkiniz yok.";
+                    continue;
                 }
 
                 $this->updateProgram($program);
