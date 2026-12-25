@@ -14,6 +14,11 @@ class GeminiProvider extends HttpAiProvider
         return ['x-goog-api-key' => $this->apiKey, 'Api-Revision' => '2026-05-20'];
     }
 
+    protected function label(): string
+    {
+        return 'Gemini';
+    }
+
     public function models(): array
     {
         $models = [];
@@ -57,7 +62,7 @@ class GeminiProvider extends HttpAiProvider
             throw $this->truncated();
         }
         if (!in_array($status, ['completed', 'requires_action'], true)) {
-            throw $this->failure(500, is_string($status) ? $status : null);
+            throw $this->failure(null, is_string($status) ? $status : null);
         }
 
         $calls = [];

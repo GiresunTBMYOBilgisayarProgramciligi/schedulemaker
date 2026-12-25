@@ -14,6 +14,11 @@ class OpenAiProvider extends HttpAiProvider
         return ['Authorization' => 'Bearer ' . $this->apiKey];
     }
 
+    protected function label(): string
+    {
+        return 'OpenAI';
+    }
+
     public function models(): array
     {
         $models = [];
@@ -56,7 +61,7 @@ class OpenAiProvider extends HttpAiProvider
         }
         if (($response->status ?? null) !== 'completed') {
             $code = $response->error->code ?? null;
-            throw $this->failure(500, is_string($code) ? $code : null);
+            throw $this->failure(null, is_string($code) ? $code : null);
         }
 
         $calls = [];

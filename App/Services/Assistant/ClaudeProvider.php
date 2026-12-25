@@ -5,6 +5,7 @@ namespace App\Services\Assistant;
 use Anthropic\Client as AnthropicClient;
 use Anthropic\Core\Exceptions\APIException;
 use Anthropic\Core\Exceptions\APIStatusException;
+use Anthropic\Core\Exceptions\APITimeoutException;
 use Psr\Http\Client\ClientInterface;
 
 /**
@@ -20,9 +21,14 @@ class ClaudeProvider extends AiProvider
         $this->client = new AnthropicClient(
             apiKey: $apiKey,
             baseUrl: 'https://api.anthropic.com',
-            requestOptions: ['maxRetries' => 1, 'transporter' => $this->http],
+            requestOptions: ['maxRetries' => 2, 'transporter' => $this->http],
             openTelemetry: false
         );
+    }
+
+    protected function label(): string
+    {
+        return 'Claude';
     }
 
     public function models(): array
@@ -98,8 +104,8 @@ class ClaudeProvider extends AiProvider
             // Kredi bitince servis genel bir 400 hatası döndürür; ayırt edici olan yalnızca mesajdır
             $status = str_contains($e->getMessage(), 'credit balance') ? 402 : (int) $e->status;
             throw $this->failure($status, $e->getType());
-        } catch (APIException) {
-            throw $this->connectionFailure();
+        } catch (APIException $e) {
+            throw $this->connectionFailure($e instanceof APITimeoutException);
         }
     }
 }

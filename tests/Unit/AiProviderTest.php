@@ -35,7 +35,9 @@ class AiProviderTest extends TestCase
         $stack = HandlerStack::create(new MockHandler($responses));
         $stack->push(Middleware::history($this->sent));
 
-        return new $class(self::KEY, new Client(['handler' => $stack, 'http_errors' => false]));
+        $client = new Client(['handler' => $stack, 'http_errors' => false]);
+
+        return $class === ClaudeProvider::class ? new $class(self::KEY, $client) : new $class(self::KEY, $client, [0, 0]);
     }
 
     private static function json(array $body, int $status = 200): Response
@@ -163,7 +165,26 @@ class AiProviderTest extends TestCase
             $this->assertFails($this->provider($class, [self::json($body, $status)]), $expected);
         }
         $request = new Request('POST', 'https://example.com');
-        $this->assertFails($this->provider($class, [new ConnectException('x', $request), new ConnectException('x', $request)]), 'ulaşılamadı');
+        $this->assertFails($this->provider($class, [new ConnectException('x', $request), new ConnectException('x', $request), new ConnectException('x', $request)]), 'ulaşılamadı');
+    }
+
+    public function testTemporaryOverloadIsRetriedThenExplained(): void
+    {
+        $busy = fn() => self::json(['error' => ['code' => 'service_unavailable', 'message' => '']], 503);
+        foreach ([OpenAiProvider::class => 'OpenAI', GeminiProvider::class => 'Gemini'] as $class => $label) {
+            $answer = $this->provider($class, [$busy(), $busy(), self::json(self::turns($class)[1])])
+                ->answer('m', 's', [['role' => 'user', 'text' => 'x']], self::TOOLS, fn() => []);
+            $this->assertSame('Salı 09:00', $answer);
+
+            $this->assertFails($this->provider($class, [$busy(), $busy(), $busy()]), "$label: servisin sunucuları şu anda aşırı yoğun");
+            $this->assertFails($this->provider($class, [$busy(), $busy(), $busy()]), '(Hata: HTTP 503, service_unavailable)');
+        }
+    }
+
+    public function testTimeoutIsDistinguishedFromUnreachableService(): void
+    {
+        $timeout = new ConnectException('x', new Request('POST', 'https://example.com'), null, ['errno' => 28]);
+        $this->assertFails($this->provider(GeminiProvider::class, [$timeout]), 'saniye içinde cevap vermedi');
     }
 
     public function testQuotaErrorsOfEachProvider(): void

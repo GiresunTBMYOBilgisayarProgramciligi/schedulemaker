@@ -87,34 +87,51 @@ abstract class AiProvider
         throw new AiAssistantException('Bu soru çok fazla sorgu gerektirdi. Tek bir gün, hoca veya program için sormayı deneyin.');
     }
 
-    /**
-     * HTTP durum kodunu kullanıcının anlayacağı bir hataya çevirir. Servisin mesajı anahtarın bir parçasını
-     * içerebildiği için kullanıcıya gösterilmez ve loglanmaz; yalnızca durum kodu ve hata türü loglanır.
-     */
-    protected function failure(int $status, ?string $code = null): AiAssistantException
+    /** Hata mesajlarında gösterilen servis adı */
+    protected function label(): string
     {
+        return 'Yapay zekâ servisi';
+    }
+
+    /**
+     * HTTP durum kodunu kullanıcının anlayacağı bir nedene çevirir. Servisin kendi mesajı anahtarın bir parçasını
+     * içerebildiği için gösterilmez ve loglanmaz; yalnızca durum kodu ve hata türü kullanılır.
+     *
+     * @param int|null $status Servis isteği kabul edip (200) işlemi tamamlayamadıysa null
+     */
+    protected function failure(?int $status, ?string $code = null): AiAssistantException
+    {
+        $code = $code !== null ? substr((string) preg_replace('/[^A-Za-z0-9_.-]/', '', $code), 0, 60) : null;
         Log::channel('system')->warning('Yapay zekâ servisi hata döndürdü', [
             'provider' => static::class,
             'http_status' => $status,
-            'error_code' => $code !== null ? substr((string) preg_replace('/[^A-Za-z0-9_.-]/', '', $code), 0, 60) : null,
+            'error_code' => $code,
         ]);
 
         $quota = $code !== null && preg_match('/quota|billing|credit|spend_limit|usage_limit/', $code) === 1;
-
-        return new AiAssistantException(match (true) {
+        $reason = match (true) {
             $status === 401 => 'API anahtarı geçersiz veya iptal edilmiş. Profil sayfanızdan anahtarı yenileyin.',
-            $status === 402, $quota => 'Yapay zekâ hesabınızın kredisi veya kullanım hakkı bitmiş. Servisin sitesinden hesabınızı kontrol edin.',
+            $status === 402, $quota => 'hesabınızın kredisi veya kullanım hakkı bitmiş. Servisin sitesinden hesabınızı kontrol edin.',
             $status === 403 => 'API anahtarınızın bu işlem için izni yok.',
-            $status === 404 => 'Seçtiğiniz modele erişilemiyor. Profil sayfanızdan başka bir model seçin.',
-            $status === 429 => 'Yapay zekâ servisinin istek sınırına ulaşıldı. Bir dakika sonra tekrar deneyin.',
-            $status >= 500 => 'Yapay zekâ servisi şu anda cevap veremiyor. Biraz sonra tekrar deneyin.',
-            default => 'Yapay zekâ servisi isteği kabul etmedi. Profil sayfanızdan başka bir model seçmeyi deneyin.',
-        });
+            $status === 404 => 'seçtiğiniz modele erişilemiyor. Profil sayfanızdan başka bir model seçin.',
+            $status === 429 => 'istek sınırına ulaşıldı. Bir dakika sonra tekrar deneyin.',
+            $status === 503, $status === 529 => 'servisin sunucuları şu anda aşırı yoğun. Sorun anahtarınızda değil; biraz sonra tekrar deneyin veya profil sayfanızdan başka bir model seçin.',
+            $status === null => 'servis cevabı tamamlayamadı. Soruyu tekrar gönderin.',
+            $status >= 500 => 'serviste geçici bir hata oluştu. Sorun anahtarınızda değil; biraz sonra tekrar deneyin.',
+            default => 'servis isteği kabul etmedi. Profil sayfanızdan başka bir model seçmeyi deneyin.',
+        };
+        $detail = implode(', ', array_filter([$status !== null ? "HTTP $status" : null, $code]));
+
+        return new AiAssistantException($this->label() . ": $reason" . ($detail !== '' ? " (Hata: $detail)" : ''));
     }
 
-    protected function connectionFailure(): AiAssistantException
+    protected function connectionFailure(bool $timedOut = false): AiAssistantException
     {
-        return new AiAssistantException('Yapay zekâ servisine ulaşılamadı veya cevap zamanında gelmedi. Biraz sonra tekrar deneyin.');
+        Log::channel('system')->warning('Yapay zekâ servisine bağlanılamadı', ['provider' => static::class, 'timed_out' => $timedOut]);
+
+        return new AiAssistantException($this->label() . ($timedOut
+            ? ': servis ' . self::REQUEST_TIMEOUT . ' saniye içinde cevap vermedi. Tekrar deneyin veya daha hızlı bir model seçin.'
+            : ': servise ulaşılamadı. Sunucunun internet bağlantısı veya güvenlik duvarı engelliyor olabilir.'));
     }
 
     protected function refused(): AiAssistantException
