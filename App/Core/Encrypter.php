@@ -19,6 +19,10 @@ final class Encrypter
 
     public static function encrypt(#[\SensitiveParameter] string $plain, string $context): string
     {
+        if (!AppSecret::isPersistent()) {
+            throw new RuntimeException('Uygulama anahtarı kalıcı değil; değer şifrelenmedi. App/storage klasörüne yazma izni verin veya .env dosyasında APP_KEY tanımlayın.');
+        }
+
         $iv = random_bytes(self::IV_LENGTH);
         $tag = '';
         $cipherText = openssl_encrypt($plain, self::CIPHER, self::key(), OPENSSL_RAW_DATA, $iv, $tag, $context, self::TAG_LENGTH);

@@ -15,6 +15,8 @@ namespace App\Core;
 class AppSecret
 {
     private static ?string $cached = null;
+    /** Anahtar diske yazılamadıysa false: yalnızca bu istek boyunca geçerlidir */
+    private static bool $persistent = true;
 
     public static function get(): string
     {
@@ -28,6 +30,17 @@ class AppSecret
         }
 
         return self::$cached = self::loadOrGenerateFileKey();
+    }
+
+    /**
+     * Anahtar sonraki isteklerde de aynı mı? Kalıcı veri şifrelemeden önce denetlenmelidir;
+     * geçici anahtarla şifrelenen değer bir daha çözülemez.
+     */
+    public static function isPersistent(): bool
+    {
+        self::get();
+
+        return self::$persistent;
     }
 
     /**
@@ -86,6 +99,7 @@ class AppSecret
 
     private static function logPersistenceFailure(string $message, string $file): void
     {
+        self::$persistent = false;
         try {
             Log::channel('system')->error($message, ['path' => $file]);
         } catch (\Throwable) {

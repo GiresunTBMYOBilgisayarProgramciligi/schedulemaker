@@ -198,6 +198,23 @@ class AssistantTest extends BaseTestCase
         $this->assertNotNull((new UserAiSettingRepository())->findByUser($owner));
     }
 
+    public function testKeyIsNotSavedWhenAppSecretIsTemporary(): void
+    {
+        $id = $this->user('submanager');
+        $this->actAs($id);
+        $persistent = new \ReflectionProperty(\App\Core\AppSecret::class, 'persistent');
+        \App\Core\AppSecret::get();
+        $persistent->setValue(null, false);
+        try {
+            $response = $this->controller()->saveSetting($this->settingForm());
+            $this->assertSame('error', $response['status']);
+            $this->assertStringContainsString('App/storage', $response['msg']);
+            $this->assertNull((new UserAiSettingRepository())->findByUser($id));
+        } finally {
+            $persistent->setValue(null, true);
+        }
+    }
+
     public function testSavingRequiresConsentAndListedModel(): void
     {
         $this->actAs($this->user('submanager'));

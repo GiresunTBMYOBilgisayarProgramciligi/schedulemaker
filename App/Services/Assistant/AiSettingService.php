@@ -2,6 +2,7 @@
 
 namespace App\Services\Assistant;
 
+use App\Core\AppSecret;
 use App\Core\ClientRequest;
 use App\Core\Encrypter;
 use App\DTOs\AiSettingDTO;
@@ -70,6 +71,9 @@ class AiSettingService extends BaseService
     {
         if (!$dto->consent && !$this->hasConsent($user)) {
             throw new ValidationException('Asistan ayarları kaydedilemedi', ['consent' => 'Veri aktarımı bilgilendirmesini onaylamalısınız.']);
+        }
+        if (!AppSecret::isPersistent()) {
+            throw new AiAssistantException('API anahtarı güvenle saklanamıyor: sunucunun App/storage klasörüne yazma izni yok. Sistem yöneticisine bildirin.');
         }
         if ($dto->model === null || !in_array($dto->model, array_column($this->models($user, $dto), 'id'), true)) {
             throw new ValidationException('Asistan ayarları kaydedilemedi', ['model' => 'Listeden bir model seçiniz.']);
