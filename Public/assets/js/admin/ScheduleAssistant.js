@@ -71,7 +71,13 @@ class ScheduleAssistant {
         if (chatId !== this.chatId) return;
         this.setBusy(false);
         if (result.status === 'success') {
-            this.addMessage(result.answer, 'assistant');
+            const answer = this.addMessage(result.answer, 'assistant');
+            if (!result.checked) {
+                const note = document.createElement('small');
+                note.className = 'd-block mt-2 text-body-secondary';
+                note.textContent = 'Bu cevap için programa yeniden bakılmadı.';
+                answer.append(note);
+            }
             this.history.push({role: 'user', text: question}, {role: 'assistant', text: result.answer});
             this.history = this.history.slice(-ScheduleAssistant.MAX_HISTORY);
         } else {

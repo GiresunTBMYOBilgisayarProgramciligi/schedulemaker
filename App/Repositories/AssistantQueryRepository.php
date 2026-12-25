@@ -18,7 +18,7 @@ class AssistantQueryRepository extends BaseRepository
      * Ders takvimlerindeki kayıtlar. Her ders/sınav, dersin kendi takviminde bir kez bulunur; program takvimleri
      * birleştirilmiş derslerde tekrar içerir.
      *
-     * @param array{week_index?: ?int, day_index?: ?int, program_id?: ?int, semester_no?: ?int, lesson_id?: ?int} $filters
+     * @param array{week_index?: ?int, day_index?: ?int, program_id?: ?int, department_id?: ?int, semester_no?: ?int, lesson_id?: ?int} $filters
      */
     public function lessonItems(string $type, string $semester, string $academicYear, array $filters = []): array
     {
@@ -32,6 +32,7 @@ class AssistantQueryRepository extends BaseRepository
         $params = [OwnerType::LESSON->value, $type, $semester, $academicYear];
         $columns = [
             'week_index' => 'i.week_index', 'day_index' => 'i.day_index', 'program_id' => 'l.program_id',
+            'department_id' => 'p.department_id',
             'semester_no' => 'l.semester_no', 'lesson_id' => 'l.id',
         ];
         foreach ($columns as $key => $column) {
@@ -108,6 +109,17 @@ class AssistantQueryRepository extends BaseRepository
         ));
     }
 
+    public function searchDepartments(string $query): array
+    {
+        [$where, $params] = $this->allWords("CONCAT_WS(' ', d.name, u.name)", $query);
+
+        return $this->fetch(
+            "SELECT d.id, d.name AS ad, u.name AS birim FROM departments d LEFT JOIN units u ON u.id = d.unit_id
+             WHERE d.active = 1 AND $where ORDER BY d.name LIMIT " . self::SEARCH_LIMIT,
+            $params
+        );
+    }
+
     public function searchPrograms(string $query): array
     {
         [$where, $params] = $this->allWords("CONCAT_WS(' ', p.name, d.name)", $query);
@@ -163,20 +175,35 @@ class AssistantQueryRepository extends BaseRepository
      * Verilen saatte takvimi boş olan öğretim elemanları. "Uygun değil" işaretli saat dolu, tercih edilen saat boş sayılır.
      *
      * @param int[] $unitIds
+     * @param array{department_ids?: int[], exclude_department_ids?: int[], exclude_lecturer_ids?: int[]} $filters
+     * @return array<int, array{hoca: string, bolum: ?string, birim: ?string}>
      */
-    public function freeLecturers(array $unitIds, string $type, string $semester, string $academicYear, int $weekIndex, int $dayIndex, string $start, string $end): array
+    public function freeLecturers(array $unitIds, array $filters, string $type, string $semester, string $academicYear, int $weekIndex, int $dayIndex, string $start, string $end): array
     {
         if ($unitIds === []) {
             return [];
         }
         $roles = UserRole::getAcademicRoles();
-
-        return array_map(fn(array $row) => ['hoca' => $this->fullName($row), 'bolum' => $row['department']], $this->fetch(
-            'SELECT u.title, u.name, u.last_name, d.name AS department FROM users u LEFT JOIN departments d ON d.id = u.department_id
+        $sql = 'SELECT u.title, u.name, u.last_name, d.name AS department, un.name AS unit FROM users u
+             LEFT JOIN departments d ON d.id = u.department_id LEFT JOIN units un ON un.id = u.unit_id
              WHERE u.role IN (' . $this->marks($roles) . ') AND u.unit_id IN (' . $this->marks($unitIds) . ')
-               AND NOT EXISTS (' . $this->busySql('u.id') . ') ORDER BY u.name, u.last_name',
-            [...$roles, ...$unitIds, OwnerType::USER->value, $type, $semester, $academicYear, $weekIndex, $dayIndex, $end, $start]
-        ));
+               AND NOT EXISTS (' . $this->busySql('u.id') . ')';
+        $params = [...$roles, ...$unitIds, OwnerType::USER->value, $type, $semester, $academicYear, $weekIndex, $dayIndex, $end, $start];
+        // Bölümü boş olan hoca "şu bölümden olmasın" süzgecinde listede kalır
+        foreach ([
+            'department_ids' => 'u.department_id IN (%s)',
+            'exclude_department_ids' => '(u.department_id IS NULL OR u.department_id NOT IN (%s))',
+            'exclude_lecturer_ids' => 'u.id NOT IN (%s)',
+        ] as $key => $condition) {
+            if (!empty($filters[$key])) {
+                $sql .= ' AND ' . sprintf($condition, $this->marks($filters[$key]));
+                array_push($params, ...$filters[$key]);
+            }
+        }
+
+        return array_map(fn(array $row) => [
+            'hoca' => $this->fullName($row), 'bolum' => $row['department'], 'birim' => $row['unit'],
+        ], $this->fetch($sql . ' ORDER BY u.name, u.last_name', $params));
     }
 
     private function busySql(string $ownerColumn): string

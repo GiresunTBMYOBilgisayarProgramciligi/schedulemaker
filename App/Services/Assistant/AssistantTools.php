@@ -10,10 +10,14 @@ use App\Enums\PermissionType;
 use App\Exceptions\ValidationException;
 use App\Helpers\TimeHelper;
 use App\Models\Schedule;
+use App\Models\User;
 use App\Repositories\AssistantQueryRepository;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\ProgramRepository;
+use App\Repositories\UserRepository;
+use App\Services\Schedule\AvailabilityService;
 use App\Services\Schedule\ExamAnalysisService;
+use App\Services\Schedule\ObserverRanking;
 use App\Validators\AssistantQuestionValidator;
 use function App\Helpers\getSettingValue;
 
@@ -26,10 +30,15 @@ class AssistantTools
     /** Tek sorguda döndürülen en fazla kayıt; fazlası için filtre istenir */
     private const MAX_ROWS = 100;
     private const MAX_WEEKS = 2;
+    /** Boş hoca sorgusunda döndürülen en uygun aday sayısı */
+    private const MAX_CANDIDATES = 15;
+
+    private const RECORD_KINDS = ['lecturer', 'department', 'program', 'lesson', 'classroom'];
 
     private AssistantQueryRepository $repository;
     /** @var array<int, bool> */
     private array $visibleSchedules = [];
+    private int $successfulQueries = 0;
 
     public function __construct(private AssistantQuestionDTO $context)
     {
@@ -49,18 +58,20 @@ class AssistantTools
         $day = ['day' => ['type' => 'string', 'enum' => TimeHelper::DAYS]];
         $week = ['week' => ['type' => 'integer', 'description' => 'Sınav döneminin haftası: 1 veya 2. Yalnızca final iki haftadır.']];
         $examType = ['exam_type' => ['type' => 'string', 'enum' => ExamType::values(), 'description' => 'midterm-exam: ara sınav (vize), final-exam: final, makeup-exam: bütünleme']];
+        $ids = fn(string $description) => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => $description . ' (kayit_bul sonucundaki id değerleri)'];
         $filters = [
             'lecturer_id' => $id('Dersi veren hoca'),
             'program_id' => $id('Program'),
+            'department_id' => $id('Dersin bölümü'),
             'semester_no' => ['type' => 'integer', 'description' => 'Yarıyıl. 1. sınıf: 1-2, 2. sınıf: 3-4'],
             'lesson_id' => $id('Ders'),
             'classroom_id' => $id('Derslik'),
         ];
 
         return [
-            $this->definition('kayit_bul', 'Hoca, program, ders veya dersliği adıyla arar ve id değerini döndürür. Diğer sorgulara id vermeden önce kullan. '
+            $this->definition('kayit_bul', 'Hoca, bölüm, program, ders veya dersliği adıyla arar ve id değerini döndürür. Diğer sorgulara id vermeden önce kullan. '
                 . 'Aramaya "hoca" gibi hitap sözcüklerini ve Türkçe ekleri yazma.', [
-                'kind' => ['type' => 'string', 'enum' => ['lecturer', 'program', 'lesson', 'classroom']],
+                'kind' => ['type' => 'string', 'enum' => self::RECORD_KINDS],
                 'query' => ['type' => 'string', 'description' => 'Adın tamamı veya bir parçası; derste ders kodu da olabilir'],
             ] + $term, ['kind', 'query']),
             $this->definition('sinavlari_listele', 'Kayıtlı sınavları gün, saat, ders, hoca, salon ve gözetmenleriyle listeler. lecturer_id dersi veren hocayı, '
@@ -68,11 +79,17 @@ class AssistantTools
                 $examType + $week + $day + $filters + ['observer_id' => $id('Gözetmen')] + $term, ['exam_type']),
             $this->definition('dersleri_listele', 'Haftalık ders programındaki dersleri gün, saat, hoca ve derslikleriyle listeler. Sınavları içermez.',
                 $day + $filters + $term, []),
-            $this->definition('bos_olanlari_bul', 'Verilen gün ve saat aralığında boş olan derslikleri veya hocaları listeler.', [
+            $this->definition('bos_olanlari_bul', 'Verilen gün ve saat aralığında boş olan derslikleri veya hocaları listeler. '
+                . 'Gözetmen önerirken veya bir hocanın yerine başkasını ararken de bunu kullan. Hocalar en uygundan başlayarak sıralı gelir. '
+                . 'Kullanıcı bir bölümü veya hocayı istemediğinde listeden kendin eleme; ilgili süzgeçle yeniden sorgula.', [
                 'kind' => ['type' => 'string', 'enum' => ['classroom', 'lecturer']],
                 'schedule_type' => ['type' => 'string', 'enum' => ['lesson', ...ExamType::values()], 'description' => 'Doluluğuna bakılacak program: ders programı (lesson) veya sınav türü'],
                 'start' => ['type' => 'string', 'description' => 'Başlangıç saati, SS:DD'],
                 'end' => ['type' => 'string', 'description' => 'Bitiş saati, SS:DD'],
+                'replaced_lecturer_id' => $id('Yerine başkası aranan hoca; yalnızca onun birimindeki hocalar getirilir'),
+                'department_ids' => $ids('Yalnızca bu bölümlerin hocaları'),
+                'exclude_department_ids' => $ids('Bu bölümlerin hocaları getirilmez'),
+                'exclude_lecturer_ids' => $ids('Bu hocalar getirilmez'),
             ] + $week + $day + $term, ['kind', 'schedule_type', 'day', 'start', 'end']),
             $this->definition('sinav_sorunlarini_bul', 'Kullanıcının düzenleyebildiği programların sınav programındaki sorunları bulur: günlük sınav sınırını aşan sınıflar, '
                 . 'çakışan sınıflar veya sınavı eksik dersler.', [
@@ -103,7 +120,15 @@ class AssistantTools
             return ['content' => 'Sorgu sistemde bir hata nedeniyle çalıştırılamadı.', 'is_error' => true];
         }
 
+        $this->successfulQueries++;
+
         return ['content' => json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), 'is_error' => false];
+    }
+
+    /** Cevap için programa hiç bakılmadıysa kullanıcı uyarılır */
+    public function hasQueried(): bool
+    {
+        return $this->successfulQueries > 0;
     }
 
     private function find(array $input): array
@@ -113,8 +138,9 @@ class AssistantTools
             throw new ValidationException('query 1-100 karakter olmalıdır');
         }
         [$year, $semester] = $this->term($input);
-        $rows = match ($this->option($input, 'kind', ['lecturer', 'program', 'lesson', 'classroom'])) {
+        $rows = match ($this->option($input, 'kind', self::RECORD_KINDS)) {
             'lecturer' => $this->repository->searchLecturers($query),
+            'department' => $this->repository->searchDepartments($query),
             'program' => $this->repository->searchPrograms($query),
             'lesson' => $this->repository->searchLessons($query, $semester, $year),
             'classroom' => $this->repository->searchClassrooms($query),
@@ -141,6 +167,7 @@ class AssistantTools
             'week_index' => $week === null ? null : $week - 1,
             'day_index' => isset($input['day']) ? $this->day($input) : null,
             'program_id' => $this->id($input, 'program_id'),
+            'department_id' => $this->id($input, 'department_id'),
             'semester_no' => $this->optionalInt($input, 'semester_no', 1, 12),
             'lesson_id' => $this->id($input, 'lesson_id'),
         ]);
@@ -278,10 +305,69 @@ class AssistantTools
             'hafta' => $week,
             'gun' => TimeHelper::dayName($day),
             'saat' => "$start-$end",
-            'bos_olanlar' => $kind === 'classroom'
-                ? $this->repository->freeClassrooms(...$slot)
-                : $this->repository->freeLecturers($this->managedUnitIds(), ...$slot),
-        ];
+        ] + ($kind === 'classroom' ? ['bos_olanlar' => $this->repository->freeClassrooms(...$slot)] : $this->freeLecturers($input, $slot));
+    }
+
+    /**
+     * Boş hocaları uygunluğa göre sıralar. Eleme ve sıralama burada yapılır; uzun listeden seçimi modele bırakmak
+     * yanlış bölümden veya rastgele isim önerilmesine yol açar.
+     */
+    private function freeLecturers(array $input, array $slot): array
+    {
+        $type = $slot[0];
+        $filters = [];
+        foreach (['department_ids', 'exclude_department_ids', 'exclude_lecturer_ids'] as $key) {
+            $filters[$key] = $this->idList($input, $key);
+        }
+        $unitIds = $this->managedUnitIds();
+        if (($replacedId = $this->id($input, 'replaced_lecturer_id')) !== null) {
+            $filters['exclude_lecturer_ids'][] = $replacedId;
+            $unitId = (int) (new UserRepository())->find($replacedId)?->unit_id;
+            // Birimi olmayan veya kullanıcının yönetmediği birimdeki hocada süzgeç uygulanmaz
+            $unitIds = array_values(array_intersect($unitIds, [$unitId])) ?: $unitIds;
+        }
+
+        $isExam = $type !== 'lesson';
+        $lecturers = $isExam
+            ? $this->rankedObservers($unitIds, $filters, $slot)
+            : $this->repository->freeLecturers($unitIds, $filters, ...$slot);
+        $total = count($lecturers);
+
+        return [
+            'toplam_bos_hoca' => $total,
+            'siralama' => $isExam
+                ? 'En uygundan başlar: saati tercih edenler, o gün dersi veya sınavı olanlar ve gözetmenlik görevi az olanlar öne alınır'
+                : 'Ada göre',
+            'bos_olanlar' => array_slice($lecturers, 0, self::MAX_CANDIDATES),
+        ] + ($total > self::MAX_CANDIDATES ? ['uyari' => 'Yalnızca ilk ' . self::MAX_CANDIDATES . ' hoca gösteriliyor.'] : []);
+    }
+
+    /**
+     * Sınav düzenleme ekranındaki gözetmen listesiyle aynı adaylar ve aynı sıralama (ObserverRanking).
+     */
+    private function rankedObservers(array $unitIds, array $filters, array $slot): array
+    {
+        if ($unitIds === []) {
+            return [];
+        }
+        [$type, $semester, $year, $weekIndex, $day, $start, $end] = $slot;
+        $observers = (new AvailabilityService())->availableObservers([
+            'type' => $type, 'semester' => $semester, 'academic_year' => $year, 'week_index' => $weekIndex, 'day_index' => $day,
+            'items' => [['start_time' => $start, 'end_time' => $end]],
+        ], $unitIds);
+        $observers = array_filter($observers, fn(User $user) =>
+            ($filters['department_ids'] === [] || in_array((int) $user->department_id, $filters['department_ids'], true))
+            && !in_array((int) $user->department_id, $filters['exclude_department_ids'], true)
+            && !in_array((int) $user->id, $filters['exclude_lecturer_ids'], true));
+
+        // Görev yükü listedeki en az göreve göre puanlandığı için süzülen liste yeniden sıralanır
+        return array_map(fn(User $user) => [
+            'hoca' => $user->getFullName(),
+            'bolum' => $user->department?->name ?? 'Belirtilmemiş',
+            'birim' => $user->unit?->name,
+            'gozetmenlik_sayisi' => (int) $user->exam_duty_count,
+            'not' => $user->day_note,
+        ], ObserverRanking::sort(array_values($observers)));
     }
 
     private function examProblems(array $input): array
@@ -418,6 +504,18 @@ class AssistantTools
     private function id(array $input, string $key): ?int
     {
         return $this->optionalInt($input, $key, 1, PHP_INT_MAX);
+    }
+
+    /** @return int[] */
+    private function idList(array $input, string $key): array
+    {
+        $values = $input[$key] ?? [];
+        if (!is_array($values) || count($values) > 50) {
+            throw new ValidationException("$key bir id listesi olmalıdır");
+        }
+
+        return array_values(array_map(fn($value) => $this->optionalInt([$key => $value], $key, 1, PHP_INT_MAX)
+            ?? throw new ValidationException("$key için geçersiz değer"), $values));
     }
 
     private function optionalInt(array $input, string $key, int $min, int $max): ?int

@@ -318,13 +318,14 @@ class AvailabilityService extends BaseService
      * @param AvailabilityFilterDTO|array $filters Validated filtreler
      * @return User[] Müsait gözetmenler
      * @throws Exception
+     * @param int[]|null $unitIds Verilirse adaylar düzenlenen programın birimi yerine bu birimlerden seçilir
      */
-    public function availableObservers(AvailabilityFilterDTO|array $filters = []): array
+    public function availableObservers(AvailabilityFilterDTO|array $filters = [], ?array $unitIds = null): array
     {
         $dto = $filters instanceof AvailabilityFilterDTO ? $filters : AvailabilityFilterDTO::fromArray($filters);
 
         $observerRoles = ['lecturer', 'department_head', 'manager', 'submanager'];
-        $unitIds = $this->resolveScheduleUnitIds($dto->schedule_id);
+        $unitIds ??= $this->resolveScheduleUnitIds($dto->schedule_id);
         if (empty($unitIds)) {
             $observers = (new UserRepository())->findBy(['role' => ['in' => $observerRoles]]);
         } else {

@@ -58,7 +58,7 @@ class AssistantController extends Controller
         $user = $this->authorizedUser();
         $dto = (new AssistantQuestionValidator())->getDTO($requestData);
 
-        return $this->respond(fn() => ['answer' => (new AssistantService($this->settings))->ask($user, $dto)]);
+        return $this->respond(fn() => (new AssistantService($this->settings))->ask($user, $dto));
     }
 
     /**
