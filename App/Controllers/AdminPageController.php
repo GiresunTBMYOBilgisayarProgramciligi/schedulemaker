@@ -26,6 +26,8 @@ use App\Repositories\ProgramRepository;
 use App\Repositories\UnitRepository;
 use App\Repositories\BuildingRepository;
 use App\Repositories\LessonAssignmentRepository;
+use App\Services\Assistant\AiSettingService;
+use App\Services\Assistant\AssistantService;
 use App\Services\LogReaderService;
 
 use App\Enums\ClassroomType;
@@ -439,8 +441,16 @@ class AdminPageController extends Controller
             }
         }
 
+        // Asistan ayarları kişiye özeldir: yalnızca kullanıcının kendi profilinde ve düzenleme yetkisi varsa gösterilir
+        $aiSettings = null;
+        if ($user->id === $currentUser->id && AssistantService::isAllowed()) {
+            $aiSettingService = new AiSettingService();
+            $aiSettings = ['setting' => $aiSettingService->summary($currentUser), 'consent' => $aiSettingService->hasConsent($currentUser)];
+        }
+
         return [
             "user" => $user,
+            "ai_settings" => $aiSettings,
             "groupedAssignments" => $groupedAssignments,
             "canEditSpecialFields" => Gate::allowsRole('submanager') || ($currentUser->role === 'department_head' && $currentUser->id !== $user->id),
 
@@ -1048,6 +1058,7 @@ class AdminPageController extends Controller
             "departments" => $departments,
             "units" => (new UnitRepository())->getAuthorized('view', ['active' => true]),
             "page_title" => "Ders Programı Düzenle",
+            "assistant_setting" => (new AiSettingService())->summary(AuthMiddleware::user()),
             "classrooms" => (new ClassroomRepository())->getAuthorized('view', [], ['building']),
             "selected_unit_id" => $selectedUnitId,
             "selected_department_id" => $selectedDepartmentId,
@@ -1114,6 +1125,7 @@ class AdminPageController extends Controller
             "departments" => $departments,
             "units" => (new UnitRepository())->getAuthorized('view', ['active' => true]),
             "page_title" => "Sınav Programını Düzenle",
+            "assistant_setting" => (new AiSettingService())->summary(AuthMiddleware::user()),
             "classrooms" => (new ClassroomRepository())->getAuthorized('view', [], ['building']),
             "selected_unit_id" => $selectedUnitId,
             "selected_department_id" => $selectedDepartmentId,

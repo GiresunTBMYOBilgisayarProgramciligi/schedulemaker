@@ -16,6 +16,7 @@ use App\Controllers\Auth\PasswordResetController;
 
 use App\Controllers\SettingsController;
 use App\Controllers\ScheduleNoteController;
+use App\Controllers\AssistantController;
 use App\Controllers\BulkActionController;
 use App\Controllers\LegalController;
 use App\Controllers\PermissionController;
@@ -1011,6 +1012,34 @@ class AjaxRouter extends Router
     public function checkConsentStatusAction(): void
     {
         $this->response = (new LegalController())->checkConsentStatus();
+        $this->sendResponse();
+    }
+
+    /*
+     * Program Asistanı Ajax Actions
+     */
+
+    public function listAiModelsAction(): void
+    {
+        $this->response = (new AssistantController())->models($this->data);
+        $this->sendResponse();
+    }
+
+    public function saveAiSettingAction(): void
+    {
+        $this->response = (new AssistantController())->saveSetting($this->data);
+        $this->sendResponse();
+    }
+
+    public function deleteAiSettingAction(): void
+    {
+        $this->response = (new AssistantController())->deleteSetting();
+        $this->sendResponse();
+    }
+
+    public function askAssistantAction(): void
+    {
+        $this->response = (new AssistantController())->ask($this->data);
         $this->sendResponse();
     }
 }

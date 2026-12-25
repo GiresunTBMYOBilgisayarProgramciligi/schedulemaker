@@ -16,7 +16,9 @@
     "phpoffice/phpspreadsheet": "^5.10",
     "ext-fileinfo": "*",
     "monolog/monolog": "^3.9",
-    "phpmailer/phpmailer": "^7.4"
+    "phpmailer/phpmailer": "^7.4",
+    "anthropic-ai/sdk": "^1.25",
+    "guzzlehttp/guzzle": "^7"
   },
   "autoload": {
     "psr-4": {

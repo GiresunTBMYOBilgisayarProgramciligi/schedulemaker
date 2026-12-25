@@ -1,0 +1,218 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Exceptions\AiAssistantException;
+use App\Services\Assistant\AiProvider;
+use App\Services\Assistant\ClaudeProvider;
+use App\Services\Assistant\GeminiProvider;
+use App\Services\Assistant\OpenAiProvider;
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Servislerin istek/cevap biçimleri. HTTP cevapları sahtedir, gerçek servise bağlanılmaz.
+ */
+class AiProviderTest extends TestCase
+{
+    private const KEY = 'test-anahtari-1234567890';
+    private const TOOLS = [['name' => 'kayit_bul', 'description' => 'Arar', 'parameters' => [
+        'type' => 'object', 'properties' => ['query' => ['type' => 'string']], 'required' => ['query'], 'additionalProperties' => false,
+    ]]];
+
+    private array $sent = [];
+
+    private function provider(string $class, array $responses): AiProvider
+    {
+        $this->sent = [];
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(Middleware::history($this->sent));
+
+        return new $class(self::KEY, new Client(['handler' => $stack, 'http_errors' => false]));
+    }
+
+    private static function json(array $body, int $status = 200): Response
+    {
+        return new Response($status, ['Content-Type' => 'application/json'], json_encode($body));
+    }
+
+    private function body(int $index): array
+    {
+        return json_decode((string) $this->sent[$index]['request']->getBody(), true);
+    }
+
+    private static function claudeMessage(string $stopReason, array $content): array
+    {
+        return ['id' => 'msg_1', 'type' => 'message', 'role' => 'assistant', 'model' => 'claude-opus-5-6', 'content' => $content,
+            'stop_reason' => $stopReason, 'stop_sequence' => null, 'usage' => ['input_tokens' => 1, 'output_tokens' => 1]];
+    }
+
+    /** Her servis için: sorgu isteyen cevap, son cevap */
+    private static function turns(string $class): array
+    {
+        return match ($class) {
+            ClaudeProvider::class => [
+                self::claudeMessage('tool_use', [
+                    ['type' => 'thinking', 'thinking' => '', 'signature' => 'imza=='],
+                    ['type' => 'tool_use', 'id' => 'c1', 'name' => 'kayit_bul', 'input' => ['query' => 'Samet']],
+                ]),
+                self::claudeMessage('end_turn', [['type' => 'text', 'text' => 'Salı 09:00', 'citations' => null]]),
+            ],
+            OpenAiProvider::class => [
+                ['status' => 'completed', 'output' => [
+                    ['type' => 'reasoning', 'id' => 'rs_1', 'summary' => [], 'encrypted_content' => 'imza=='],
+                    ['type' => 'function_call', 'id' => 'fc_1', 'call_id' => 'c1', 'name' => 'kayit_bul', 'arguments' => '{"query":"Samet"}'],
+                ]],
+                ['status' => 'completed', 'output' => [['type' => 'message', 'role' => 'assistant', 'content' => [['type' => 'output_text', 'text' => 'Salı 09:00', 'annotations' => []]]]]],
+            ],
+            GeminiProvider::class => [
+                ['status' => 'requires_action', 'steps' => [
+                    ['type' => 'thought', 'signature' => 'imza=='],
+                    ['type' => 'function_call', 'id' => 'c1', 'name' => 'kayit_bul', 'arguments' => ['query' => 'Samet'], 'signature' => 'imza2'],
+                ]],
+                ['status' => 'completed', 'steps' => [['type' => 'model_output', 'content' => [['type' => 'text', 'text' => 'Salı 09:00']]]]],
+            ],
+        };
+    }
+
+    public static function providers(): array
+    {
+        return ['claude' => [ClaudeProvider::class], 'openai' => [OpenAiProvider::class], 'gemini' => [GeminiProvider::class]];
+    }
+
+    #[DataProvider('providers')]
+    public function testToolLoop(string $class): void
+    {
+        $provider = $this->provider($class, array_map(self::json(...), self::turns($class)));
+        $calls = [];
+        $answer = $provider->answer('model-x', 'Sistem', [
+            ['role' => 'user', 'text' => 'Merhaba'], ['role' => 'assistant', 'text' => 'Buyurun'], ['role' => 'user', 'text' => 'Samet hoca?'],
+        ], self::TOOLS, function (string $name, array $input) use (&$calls) {
+            $calls[] = [$name, $input];
+            return ['content' => '{"sonuclar":[]}', 'is_error' => false];
+        });
+
+        $this->assertSame('Salı 09:00', $answer);
+        $this->assertSame([['kayit_bul', ['query' => 'Samet']]], $calls);
+        $this->assertCount(2, $this->sent);
+
+        // Anahtar yalnızca başlıkta gider
+        $request = $this->sent[0]['request'];
+        $this->assertStringContainsString(self::KEY, json_encode($request->getHeaders()));
+        $this->assertStringNotContainsString(self::KEY, (string) $request->getUri());
+        $this->assertStringNotContainsString(self::KEY, (string) $request->getBody());
+
+        // İkinci istek ilkinin devamıdır: önceki mesajlar ve düşünme imzası bozulmadan, sorgu sonucu en sonda
+        $listKey = $class === ClaudeProvider::class ? 'messages' : 'input';
+        $first = $this->body(0)[$listKey];
+        $second = $this->body(1)[$listKey];
+        $this->assertSame($first, array_slice($second, 0, count($first)));
+        $this->assertStringContainsString('imza==', json_encode($second));
+        $last = json_encode(end($second));
+        $this->assertStringContainsString('c1', $last);
+        $this->assertStringContainsString('sonuclar', $last);
+    }
+
+    public function testConversationsAreNotStoredByProvider(): void
+    {
+        foreach ([OpenAiProvider::class, GeminiProvider::class] as $class) {
+            $this->provider($class, [self::json(self::turns($class)[1])])->answer('m', 's', [['role' => 'user', 'text' => 'x']], self::TOOLS, fn() => []);
+            $this->assertFalse($this->body(0)['store']);
+        }
+    }
+
+    public function testEmptyObjectsSurviveReplay(): void
+    {
+        $turns = self::turns(GeminiProvider::class);
+        $turns[0]['steps'][1]['arguments'] = new \stdClass();
+        $this->provider(GeminiProvider::class, array_map(self::json(...), $turns))
+            ->answer('m', 's', [['role' => 'user', 'text' => 'x']], self::TOOLS, fn() => ['content' => '{}', 'is_error' => false]);
+        $this->assertStringContainsString('"arguments":{}', (string) $this->sent[1]['request']->getBody());
+    }
+
+    #[DataProvider('providers')]
+    public function testEndlessToolCallsAreStopped(string $class): void
+    {
+        $provider = $this->provider($class, array_map(fn() => self::json(self::turns($class)[0]), range(1, 30)));
+        try {
+            $provider->answer('m', 's', [['role' => 'user', 'text' => 'x']], self::TOOLS, fn() => ['content' => '{}', 'is_error' => false]);
+            $this->fail('Sınır uygulanmadı');
+        } catch (AiAssistantException $e) {
+            $this->assertStringContainsString('çok fazla sorgu', $e->getMessage());
+        }
+        $this->assertCount(AiProvider::MAX_ROUNDS, $this->sent);
+    }
+
+    #[DataProvider('providers')]
+    public function testErrorsAreTranslatedWithoutLeakingProviderMessage(string $class): void
+    {
+        $cases = [
+            [401, 'authentication_error', 'geçersiz'],
+            [404, 'not_found_error', 'modele erişilemiyor'],
+            [402, 'billing_error', 'kredisi'],
+        ];
+        foreach ($cases as [$status, $code, $expected]) {
+            $body = ['type' => 'error', 'error' => ['type' => $code, 'code' => $code, 'message' => 'Incorrect key ' . self::KEY]];
+            $this->assertFails($this->provider($class, [self::json($body, $status)]), $expected);
+        }
+        $request = new Request('POST', 'https://example.com');
+        $this->assertFails($this->provider($class, [new ConnectException('x', $request), new ConnectException('x', $request)]), 'ulaşılamadı');
+    }
+
+    public function testQuotaErrorsOfEachProvider(): void
+    {
+        $this->assertFails($this->provider(OpenAiProvider::class, [self::json(['error' => ['type' => 'insufficient_quota', 'code' => 'credit_balance_exhausted', 'message' => '']], 429)]), 'kredisi');
+        $this->assertFails($this->provider(OpenAiProvider::class, [self::json(['error' => ['type' => 'rate_limit_error', 'code' => 'rate_limit_exceeded', 'message' => '']], 429)]), 'istek sınırına');
+        $this->assertFails($this->provider(GeminiProvider::class, [self::json(['error' => ['code' => 'quota_exceeded', 'message' => '']], 429)]), 'kredisi');
+        $this->assertFails($this->provider(GeminiProvider::class, [self::json(['error' => ['code' => 400, 'status' => 'INVALID_ARGUMENT', 'message' => 'API key not valid.']], 400)]), 'geçersiz');
+        $this->assertFails($this->provider(ClaudeProvider::class, [self::json(['type' => 'error', 'error' => ['type' => 'invalid_request_error', 'message' => 'Your credit balance is too low']], 400)]), 'kredisi');
+    }
+
+    public function testRefusalAndTruncation(): void
+    {
+        $this->assertFails($this->provider(ClaudeProvider::class, [self::json(self::claudeMessage('refusal', []))]), 'reddetti');
+        $this->assertFails($this->provider(ClaudeProvider::class, [self::json(self::claudeMessage('max_tokens', []))]), 'yarıda');
+        $this->assertFails($this->provider(OpenAiProvider::class, [self::json(['status' => 'incomplete', 'incomplete_details' => ['reason' => 'max_output_tokens'], 'output' => []])]), 'yarıda');
+        $this->assertFails($this->provider(OpenAiProvider::class, [self::json(['status' => 'completed', 'output' => [['type' => 'message', 'content' => [['type' => 'refusal', 'refusal' => 'no']]]]])]), 'reddetti');
+        $this->assertFails($this->provider(GeminiProvider::class, [self::json(['status' => 'incomplete', 'steps' => []])]), 'yarıda');
+    }
+
+    public function testModelLists(): void
+    {
+        $claude = $this->provider(ClaudeProvider::class, [self::json(['data' => [
+            ['type' => 'model', 'id' => 'claude-opus-5-6', 'display_name' => 'Claude Opus 5.6', 'created_at' => '2026-01-01T00:00:00Z'],
+        ], 'has_more' => false, 'first_id' => null, 'last_id' => null])]);
+        $this->assertSame([['id' => 'claude-opus-5-6', 'label' => 'Claude Opus 5.6']], $claude->models());
+
+        $openAi = $this->provider(OpenAiProvider::class, [self::json(['data' => array_map(
+            fn(string $id) => ['id' => $id, 'shutdown_date' => null],
+            ['gpt-6.2-sol', 'gpt-4o', 'gpt-6-realtime', 'text-embedding-3', 'gpt-image-2', 'gpt-5']
+        )])]);
+        $this->assertSame(['gpt-6.2-sol', 'gpt-5'], array_column($openAi->models(), 'id'));
+
+        $gemini = $this->provider(GeminiProvider::class, [self::json(['models' => [
+            ['name' => 'models/gemini-3.8-flash', 'displayName' => 'Gemini 3.8 Flash', 'supportedGenerationMethods' => ['generateContent']],
+            ['name' => 'models/gemini-3.8-flash-image', 'displayName' => 'x', 'supportedGenerationMethods' => ['generateContent']],
+            ['name' => 'models/gemini-embedding-1', 'displayName' => 'x', 'supportedGenerationMethods' => ['embedContent']],
+        ]])]);
+        $this->assertSame([['id' => 'gemini-3.8-flash', 'label' => 'Gemini 3.8 Flash']], $gemini->models());
+    }
+
+    private function assertFails(AiProvider $provider, string $expected): void
+    {
+        try {
+            $provider->answer('m', 's', [['role' => 'user', 'text' => 'x']], self::TOOLS, fn() => ['content' => '{}', 'is_error' => false]);
+            $this->fail("Hata bekleniyordu: $expected");
+        } catch (AiAssistantException $e) {
+            $this->assertStringContainsString($expected, $e->getMessage());
+            $this->assertStringNotContainsString(self::KEY, $e->getMessage());
+        }
+    }
+}

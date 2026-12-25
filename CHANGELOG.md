@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- **Program asistanı:** Ders ve sınav programı düzenleme sayfalarının sağ altındaki düğmeyle açılan sohbet panelinde programlar hakkında soru sorulabilir ("Finalin ilk haftası salı günü hangi sınavlar var?"). Asistan yalnızca okur, programda değişiklik yapamaz. Program düzenleme yetkisi olanlar kullanabilir; her kullanıcı profil sayfasından kendi Claude, Gemini veya OpenAI API anahtarını girer ve modelini seçer. Anahtar şifreli saklanır, sohbet kaydedilmez.
+  - **Kurulum:** `composer install` çalıştırılmalı, `update-database.sql` uygulanmalı ve sunucunun `api.anthropic.com`, `generativelanguage.googleapis.com` ve `api.openai.com` adreslerine HTTPS çıkışı açık olmalıdır. Anahtarlar `.env` içindeki `APP_KEY` (yoksa `App/storage/app_key.key`) ile şifrelenir; bu değer değişirse kullanıcılar anahtarlarını yeniden girer.
+
 ### Changed
 - **Final sınavında günde en fazla 1 sınav kuralı:** Bir sınıfın günlük sınav sınırı artık sınav türüne göre belirlenir: final 1, ara sınav ve bütünleme 2 (`ExamType::maxExamsPerDay`). Sınav eklerken/taşırken çıkan uyarı, Sınav Analizleri sayfasındaki "Günlük Sınav Sınırı" sekmesi ve `bin/exam_daily_limit.php` bu sınırı kullanır. Kural eskisi gibi engelleyici değildir; onaylanırsa kayıt yapılır.
 - **Program silmede "Bağlı dersleri de sil" seçeneği:** Toplu program silme onayında işaretlenirse programın dersleri de (birleşik sınavlardan pay ayrılarak, tüm program kayıtlarıyla) silinir; her ders için silme yetkisi kontrol edilir ve işlem tek transaction'da yapılır. Seçenek işaretlenmezse dersi olan program eskisi gibi silinmez; hata mesajında ders listesi özetlenir ("18 ders (İşyeri Uygulaması ×6, …)"). Onay metnindeki "tüm dersler de silinecektir" ifadesi gerçeği yansıtmadığı için düzeltildi.

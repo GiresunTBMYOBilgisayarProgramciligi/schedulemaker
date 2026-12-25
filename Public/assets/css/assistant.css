@@ -1,0 +1,46 @@
+/* Program asistanı: sağ altta sabit düğme ve sohbet paneli */
+.assistant-toggle {
+    position: fixed;
+    right: 1.25rem;
+    bottom: 1.25rem;
+    z-index: 1030; /* offcanvas (1045) ve modalların (1055) altında */
+    width: 3.5rem;
+    height: 3.5rem;
+    font-size: 1.4rem;
+}
+
+.assistant-panel {
+    --bs-offcanvas-width: min(26rem, 100vw);
+}
+
+.assistant-messages {
+    overflow-y: auto;
+}
+
+.assistant-message {
+    width: fit-content;
+    max-width: 90%;
+    margin-bottom: .75rem;
+    padding: .5rem .75rem;
+    border-radius: .75rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--bs-tertiary-bg);
+}
+
+.assistant-message-user {
+    margin-left: auto;
+    color: #fff;
+    background: var(--bs-primary);
+}
+
+.assistant-message-error {
+    color: var(--bs-danger-text-emphasis);
+    background: var(--bs-danger-bg-subtle);
+}
+
+@media print {
+    .assistant-toggle {
+        display: none;
+    }
+}

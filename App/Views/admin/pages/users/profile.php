@@ -235,6 +235,9 @@ use function App\Helpers\getSettingValue;
                 <!-- /.col -->
             </div>
             <!--end::Row-->
+            <?php if (!empty($ai_settings)): ?>
+                <?php require __DIR__ . '/partials/ai_settings.php'; ?>
+            <?php endif; ?>
             <!--begin::Row-->
             <div class="row mb-3">
                 <div class="col-12">

@@ -321,3 +321,16 @@ CREATE TABLE IF NOT EXISTS user_consents (
     CONSTRAINT fk_user_consents_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
     INDEX idx_user_consent_lookup (user_id, consent_type, version)
 ) ENGINE = INNODB;
+
+CREATE TABLE IF NOT EXISTS user_ai_settings (
+    user_id INT NOT NULL PRIMARY KEY,
+    provider VARCHAR(20) NOT NULL,
+    model VARCHAR(100) NOT NULL,
+    api_key_encrypted TEXT NOT NULL,
+    key_last4 VARCHAR(4) NOT NULL,
+    window_started_at DATETIME NULL,
+    window_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_user_ai_settings_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE = INNODB;

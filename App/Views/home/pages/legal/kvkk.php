@@ -72,6 +72,12 @@
                     <p>
                         Kişisel iletişim bilgileri (cep telefonu, özel e-posta, T.C. kimlik numarası vb.) veya personelin kişisel kısıt tercihleri <strong>asla kamuya açık şekilde yayınlanmaz</strong>.
                     </p>
+                    <p>
+                        <strong>Program asistanı:</strong> Program düzenleme yetkisi olan personel, isterse kendi hesabıyla bir yapay zekâ servisini (Anthropic Claude,
+                        Google Gemini veya OpenAI) kullanan program asistanından yararlanabilir. Asistana soru sorulduğunda soru metni ile yalnızca cevap için gereken
+                        program bilgileri (öğretim elemanının unvanı, adı ve bölümü, ders, sınav, gözetmenlik ve derslik bilgileri) seçilen servisin yurt dışındaki sunucularına aktarılır.
+                        Asistan e-posta adresi, telefon ve öğrenci kişisel bilgilerini aktarmaz. Sohbetler sistemimizde saklanmaz; servisin kendi saklama süresi geçerlidir.
+                    </p>
                 </section>
 
                 <section class="mb-4">

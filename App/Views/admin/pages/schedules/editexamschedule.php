@@ -256,3 +256,4 @@ use function App\Helpers\getSettingValue;
 </main>
 <!--end::App Main-->
 <?php require __DIR__ . '/partials/schedule_notes_modal.php'; ?>
+<?php require __DIR__ . '/partials/schedule_assistant.php'; ?>

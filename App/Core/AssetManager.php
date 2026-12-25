@@ -206,6 +206,9 @@ class AssetManager
                 [
                     'path' => '/assets/js/admin/ScheduleNotes.js'
                 ],
+                [
+                    'path' => '/assets/js/admin/ScheduleAssistant.js'
+                ],
             ],
             'css' => [
                 [
@@ -213,6 +216,9 @@ class AssetManager
                 ],
                 [
                     'path' => "/assets/css/schedule.css"
+                ],
+                [
+                    'path' => "/assets/css/assistant.css"
                 ]
             ]
         ],
@@ -245,6 +251,9 @@ class AssetManager
                 [
                     'path' => '/assets/js/admin/ScheduleNotes.js'
                 ],
+                [
+                    'path' => '/assets/js/admin/ScheduleAssistant.js'
+                ],
             ],
             'css' => [
                 [
@@ -252,6 +261,9 @@ class AssetManager
                 ],
                 [
                     'path' => "/assets/css/schedule.css"
+                ],
+                [
+                    'path' => "/assets/css/assistant.css"
                 ]
             ]
         ],
@@ -298,6 +310,9 @@ class AssetManager
                 ],
                 [
                     'path' => '/assets/js/admin/ScheduleNotes.js'
+                ],
+                [
+                    'path' => '/assets/js/admin/AiSettings.js'
                 ],
             ],
             'css' => [
