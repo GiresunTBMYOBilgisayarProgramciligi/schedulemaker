@@ -305,7 +305,7 @@ class AssistantTest extends BaseTestCase
         $this->item('lesson', $lesson, 'lesson', [['lesson_id' => (string) $lesson, 'lecturer_id' => (string) $lecturer, 'classroom_id' => (string) $room]], null, 0, 0, '08:00:00', '09:50:00');
         $this->actAs($this->user('submanager'));
 
-        $result = $this->call('dersleri_listele', ['lecturer_id' => $lecturer, 'day' => 'Pazartesi']);
+        $result = $this->call('ders_programini_listele', ['lecturer_id' => $lecturer, 'day' => 'Pazartesi']);
         $this->assertSame(1, $result['toplam']);
         $this->assertSame('Z1', $result['kayitlar'][0]['derslik']);
         $this->assertArrayNotHasKey('hafta', $result['kayitlar'][0]);
@@ -382,6 +382,92 @@ class AssistantTest extends BaseTestCase
         $this->assertSame(['Bahadır'], $names($find(['schedule_type' => 'lesson', 'department_ids' => [$other]])));
         $this->assertSame([$other], array_column($this->call('kayit_bul', ['kind' => 'department', 'query' => "$this->tag elektrik"])['sonuclar'], 'id'));
         $this->assertTrue($this->tools()->run('bos_olanlari_bul', ['kind' => 'lecturer', 'schedule_type' => 'final-exam', 'day' => 'Salı', 'start' => '10:00', 'end' => '11:00', 'exclude_department_ids' => ['x']])['is_error']);
+    }
+
+    public function testEveryToolIsDescribedDocumentedAndReadOnly(): void
+    {
+        $this->actAs($this->user('submanager'));
+        $definitions = $this->tools()->definitions();
+        $document = file_get_contents(dirname(__DIR__, 2) . '/docs/asistan_islevleri.md');
+        preg_match_all('/^\| `([a-z_]+)`/m', $document, $documented);
+        $this->assertEqualsCanonicalizing(array_column($definitions, 'name'), $documented[1], 'docs/asistan_islevleri.md güncel değil');
+
+        foreach ($definitions as $definition) {
+            $this->assertGreaterThan(40, mb_strlen($definition['description']), $definition['name']);
+            $this->assertStringContainsString('"properties":{', json_encode($definition['parameters']), $definition['name']);
+            foreach ($definition['parameters']['required'] as $required) {
+                $this->assertArrayHasKey($required, $definition['parameters']['properties'], $definition['name']);
+            }
+        }
+    }
+
+    public function testToolResultsNeverContainContactDetails(): void
+    {
+        $lecturer = $this->user('lecturer', 'Ayşe');
+        $lesson = $this->lesson('GIZ101', $lecturer);
+        $this->insert('schedule_notes', ['user_id' => $lecturer, 'academic_year' => self::YEAR, 'semester' => self::SEMESTER, 'schedule_type' => 'final-exam', 'note' => 'ameliyat olacağım']);
+        $this->exam($lesson, $this->classroom('Z1'), $lecturer, 1, 0);
+        $this->actAs($this->user('admin'));
+        $input = [
+            'kind' => 'lecturer', 'query' => $this->tag, 'exam_type' => 'final-exam', 'schedule_type' => 'final-exam', 'group_by' => 'day', 'problem' => 'incomplete',
+            'day' => 'Salı', 'start' => '11:00', 'end' => '12:00', 'lecturer_id' => $lecturer, 'lecturer_ids' => [$lecturer],
+        ];
+        foreach ($this->tools()->definitions() as $definition) {
+            $result = $this->tools()->run($definition['name'], $input);
+            $this->assertFalse($result['is_error'], $definition['name'] . ': ' . $result['content']);
+            $this->assertDoesNotMatchRegularExpression('/[\w.]+@[\w.]+\.\w+|ameliyat|password/u', $result['content'], $definition['name']);
+        }
+    }
+
+    public function testLessonLoadsAndMissingHours(): void
+    {
+        $lecturer = $this->user('lecturer', 'Ayşe');
+        $parent = $this->lesson('ANA101', $lecturer);
+        $child = $this->lesson('COC101', $lecturer);
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $parent, 'child_lesson_id' => $child, 'type' => 'lesson', 'semester' => self::SEMESTER, 'academic_year' => self::YEAR]);
+        $this->item('lesson', $parent, 'lesson', [['lesson_id' => $parent, 'lecturer_id' => $lecturer]], null, 0, 0, '08:00:00', '09:50:00');
+        $this->item('lesson', $child, 'lesson', [['lesson_id' => $child, 'lecturer_id' => $lecturer]], null, 0, 0, '08:00:00', '08:50:00');
+        $this->actAs($this->user('submanager'));
+
+        $info = $this->call('hoca_bilgisini_getir', ['lecturer_id' => $lecturer]);
+        $this->assertSame([1, 2], [$info['ders_sayisi'], $info['haftalik_saat']], 'Birleştirilmiş ders bir kez sayılır');
+        $this->assertCount(2, $info['dersleri']);
+
+        $missing = $this->call('dersleri_listele', ['program_id' => $this->program, 'only_incomplete' => true]);
+        $this->assertSame([['COC101', 1]], array_map(fn(array $row) => [$row['kod'], $row['eksik_saat']], $missing['dersler']));
+    }
+
+    public function testCommonFreeTimeAndCounts(): void
+    {
+        $lecturer = $this->user('lecturer', 'Ayşe');
+        $room = $this->classroom('Z1');
+        $this->item('user', $lecturer, 'final-exam', [], null, 1, 0, '08:00:00', '12:00:00', 'unavailable');
+        $this->item('classroom', $room, 'final-exam', [], null, 1, 0, '13:00:00', '15:00:00');
+        $this->exam($this->lesson('SAY101', $lecturer), $room, $lecturer, 1, 0);
+        $this->exam($this->lesson('SAY102', $lecturer), $room, $lecturer, 2, 0);
+        $this->actAs($this->user('submanager'));
+
+        $free = fn(array $extra) => $this->call('ortak_bos_saatleri_bul', $extra + ['schedule_type' => 'final-exam', 'day' => 'Salı', 'lecturer_ids' => [$lecturer], 'classroom_ids' => [$room]])['bos_araliklar']['Salı'];
+        $ranges = $free([]);
+        $this->assertSame('12:00-13:00', $ranges[0]);
+        $this->assertStringStartsWith('15:00-', $ranges[1]);
+        $this->assertCount(1, $free(['min_minutes' => 90]));
+
+        $counts = $this->call('kayit_sayilarini_ozetle', ['schedule_type' => 'final-exam', 'group_by' => 'classroom', 'program_id' => $this->program]);
+        $this->assertSame([2, ['Z1' => 2]], [$counts['toplam_kayit'], $counts['sayilar']]);
+    }
+
+    public function testLecturerDetailsAreLimitedToManagedUnits(): void
+    {
+        $foreignUnit = $this->insert('units', ['name' => "$this->tag Başka", 'type' => 'myo', 'active' => 1]);
+        $foreign = $this->user('lecturer', 'Yabancı');
+        $this->getDb()->exec("UPDATE users SET unit_id = $foreignUnit, department_id = NULL WHERE id = $foreign");
+        $this->actAs($this->user('submanager'));
+
+        foreach ([['hoca_bilgisini_getir', ['lecturer_id' => $foreign]], ['saat_tercihlerini_getir', ['lecturer_id' => $foreign, 'schedule_type' => 'lesson']], ['ortak_bos_saatleri_bul', ['lecturer_ids' => [$foreign], 'schedule_type' => 'lesson']]] as [$tool, $input]) {
+            $this->assertTrue($this->tools()->run($tool, $input)['is_error'], $tool);
+        }
+        $this->assertStringNotContainsString('Yabancı', json_encode($this->call('hocalari_listele', []), JSON_UNESCAPED_UNICODE));
     }
 
     public function testSearchMatchesWordsInAnyOrder(): void

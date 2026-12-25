@@ -52,7 +52,10 @@ class GeminiProvider extends HttpAiProvider
             'model' => $model,
             'system_instruction' => $system,
             'input' => $input,
-            'tools' => array_map(fn(array $tool) => ['type' => 'function'] + $tool, $tools),
+            // Parametresiz işlevde boş nesne şeması kabul edilmeyebilir; alan hiç gönderilmez
+            'tools' => array_map(fn(array $tool) => ['type' => 'function'] + ((array) $tool['parameters']['properties'] === []
+                ? array_diff_key($tool, ['parameters' => 0])
+                : $tool), $tools),
             'generation_config' => ['max_output_tokens' => self::MAX_OUTPUT_TOKENS],
             'store' => false,
         ]);

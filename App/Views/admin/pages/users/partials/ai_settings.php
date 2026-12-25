@@ -51,7 +51,7 @@ $setting = $ai_settings['setting'];
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="ai-consent" name="consent" value="1" required>
                             <label class="form-check-label" for="ai-consent">
-                                Sorularımın ve cevap için gereken program bilgilerinin (öğretim elemanı adları, dersler, sınavlar, gözetmenlikler) seçtiğim
+                                Sorularımın ve cevap için gereken program bilgilerinin (öğretim elemanı adları, dersler, sınavlar, gözetmenlikler, saat tercihleri) seçtiğim
                                 servisin yurt dışındaki sunucularına gönderileceğini biliyorum. Ayrıntılar: <a href="/legal/kvkk" target="_blank">KVKK Aydınlatma Metni</a>
                             </label>
                         </div>

@@ -75,8 +75,8 @@
                     <p>
                         <strong>Program asistanı:</strong> Program düzenleme yetkisi olan personel, isterse kendi hesabıyla bir yapay zekâ servisini (Anthropic Claude,
                         Google Gemini veya OpenAI) kullanan program asistanından yararlanabilir. Asistana soru sorulduğunda soru metni ile yalnızca cevap için gereken
-                        program bilgileri (öğretim elemanının unvanı, adı ve bölümü, ders, sınav, gözetmenlik ve derslik bilgileri) seçilen servisin yurt dışındaki sunucularına aktarılır.
-                        Asistan e-posta adresi, telefon ve öğrenci kişisel bilgilerini aktarmaz. Sohbetler sistemimizde saklanmaz; servisin kendi saklama süresi geçerlidir.
+                        program bilgileri (öğretim elemanının unvanı, adı ve bölümü, ders, sınav, gözetmenlik, ders yükü, saat tercihi ve derslik bilgileri) seçilen servisin yurt dışındaki sunucularına aktarılır.
+                        Asistan e-posta adresi, telefon ve öğrenci kişisel bilgilerini ve öğretim elemanlarının yazdığı program notlarını aktarmaz. Sohbetler sistemimizde saklanmaz; servisin kendi saklama süresi geçerlidir.
                     </p>
                 </section>
 

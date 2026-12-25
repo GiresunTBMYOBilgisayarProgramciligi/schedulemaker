@@ -122,6 +122,22 @@ class AiProviderTest extends TestCase
         $this->assertStringContainsString('sonuclar', $last);
     }
 
+    #[DataProvider('providers')]
+    public function testEveryRequestCarriesTheFullToolList(string $class): void
+    {
+        $noParams = ['name' => 'donem', 'description' => 'Dönem', 'parameters' => ['type' => 'object', 'properties' => new \stdClass(), 'required' => [], 'additionalProperties' => false]];
+        $this->provider($class, array_map(self::json(...), self::turns($class)))
+            ->answer('m', 's', [['role' => 'user', 'text' => 'x']], [...self::TOOLS, $noParams], fn() => ['content' => '{}', 'is_error' => false]);
+        foreach ([0, 1] as $request) {
+            $this->assertSame(['kayit_bul', 'donem'], array_column($this->body($request)['tools'], 'name'));
+        }
+        $raw = (string) $this->sent[0]['request']->getBody();
+        $this->assertStringNotContainsString('"properties":[]', $raw);
+        if ($class === GeminiProvider::class) {
+            $this->assertArrayNotHasKey('parameters', $this->body(0)['tools'][1]);
+        }
+    }
+
     public function testConversationsAreNotStoredByProvider(): void
     {
         foreach ([OpenAiProvider::class, GeminiProvider::class] as $class) {
