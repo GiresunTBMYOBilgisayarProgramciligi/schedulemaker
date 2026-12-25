@@ -45,16 +45,23 @@ class OpenAiProvider extends HttpAiProvider
 
     protected function request(string $model, string $system, array $input, array $tools): AiTurn
     {
+        // GPT-5.6 ve sonrasında sabit bölümün sonu işaretlenir; eski modeller işareti desteklemez, ortak anahtar kullanır
+        $marksCache = preg_match('/^gpt-(\d+)(?:\.(\d+))?/', $model, $version) === 1
+            && version_compare($version[1] . '.' . ($version[2] ?? 0), '5.6', '>=');
+        // Talimatlar "instructions" alanında değil ilk mesajda gönderilir: yeni modeller o alanı önbelleğe almaz
+        $instructions = ['role' => 'developer', 'content' => [
+            ['type' => 'input_text', 'text' => $system] + ($marksCache ? ['prompt_cache_breakpoint' => ['mode' => 'explicit']] : []),
+        ]];
+
         $response = $this->send('POST', self::BASE_URL . '/responses', [
             'model' => $model,
-            'instructions' => $system,
-            'input' => $input,
+            'input' => [$instructions, ...$input],
             'tools' => array_map(fn(array $tool) => ['type' => 'function', 'strict' => false] + $tool, $tools),
             'max_output_tokens' => self::MAX_OUTPUT_TOKENS,
             'store' => false,
             // Sunucuda saklanmadığı için düşünme adımları şifreli olarak alınıp geri gönderilir
             'include' => ['reasoning.encrypted_content'],
-        ]);
+        ] + ($marksCache ? [] : ['prompt_cache_key' => 'program-asistani']));
 
         if (($response->status ?? null) === 'incomplete') {
             throw ($response->incomplete_details->reason ?? null) === 'content_filter' ? $this->refused() : $this->truncated();
@@ -80,7 +87,11 @@ class OpenAiProvider extends HttpAiProvider
             }
         }
 
-        return new AiTurn($calls, $text, $response->output ?? []);
+        return new AiTurn($calls, $text, $response->output ?? [], [
+            'input' => (int) ($response->usage->input_tokens ?? 0),
+            'cached' => (int) ($response->usage->input_tokens_details->cached_tokens ?? 0),
+            'output' => (int) ($response->usage->output_tokens ?? 0),
+        ]);
     }
 
     protected function toolResults(array $results): array

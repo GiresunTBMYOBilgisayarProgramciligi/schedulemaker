@@ -23,6 +23,7 @@ abstract class AiProvider
     protected const MAX_OUTPUT_TOKENS = 16000;
 
     protected ClientInterface $http;
+    private array $usage = ['requests' => 0, 'input' => 0, 'cached' => 0, 'output' => 0];
 
     public function __construct(#[\SensitiveParameter] protected string $apiKey, ?ClientInterface $http = null)
     {
@@ -51,6 +52,20 @@ abstract class AiProvider
     abstract protected function toolResults(array $results): array;
 
     /**
+     * Son sorunun token kullanımı; önbelleğin çalıştığı "cached" değerinden izlenir.
+     *
+     * @return array{requests: int, input: int, cached: int, output: int}
+     */
+    final public function usage(): array
+    {
+        return $this->usage;
+    }
+
+    /**
+     * Servisler isteğin baştan itibaren öncekiyle birebir aynı olan bölümünü önbellekten okur. Bu yüzden $system ve $tools
+     * her soruda aynı olmalı; tarih, seçili program gibi değişen bilgiler son mesajda gönderilmelidir.
+     *
+     * @param string $system Değişmeyen talimatlar
      * @param array<int, array{role: string, text: string}> $messages Son mesaj kullanıcının sorusudur
      * @param callable(string, array): array{content: string, is_error: bool} $runTool
      * @throws AiAssistantException
@@ -60,6 +75,7 @@ abstract class AiProvider
         $input = $this->initialInput($messages);
         $deadline = microtime(true) + self::TIME_LIMIT;
         $toolCallCount = 0;
+        $this->usage = ['requests' => 0, 'input' => 0, 'cached' => 0, 'output' => 0];
 
         for ($round = 0; $round < self::MAX_ROUNDS; $round++) {
             if (microtime(true) > $deadline) {
@@ -67,6 +83,10 @@ abstract class AiProvider
             }
 
             $turn = $this->request($model, $system, $input, $tools);
+            $this->usage['requests']++;
+            foreach ($turn->usage as $key => $count) {
+                $this->usage[$key] += $count;
+            }
             if ($turn->toolCalls === []) {
                 return trim($turn->text) !== ''
                     ? trim($turn->text)

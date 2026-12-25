@@ -50,6 +50,7 @@ class GeminiProvider extends HttpAiProvider
     {
         $response = $this->send('POST', self::BASE_URL . '/interactions', [
             'model' => $model,
+            // Önbellek kendiliğinden çalışır; işlev listesi ve talimatların her istekte aynı olması yeterlidir
             'system_instruction' => $system,
             'input' => $input,
             // Parametresiz işlevde boş nesne şeması kabul edilmeyebilir; alan hiç gönderilmez
@@ -82,7 +83,11 @@ class GeminiProvider extends HttpAiProvider
             }
         }
 
-        return new AiTurn($calls, $text, $response->steps ?? []);
+        return new AiTurn($calls, $text, $response->steps ?? [], [
+            'input' => (int) ($response->usage->total_input_tokens ?? 0),
+            'cached' => (int) ($response->usage->total_cached_tokens ?? 0),
+            'output' => (int) ($response->usage->total_output_tokens ?? 0) + (int) ($response->usage->total_thought_tokens ?? 0),
+        ]);
     }
 
     protected function toolResults(array $results): array

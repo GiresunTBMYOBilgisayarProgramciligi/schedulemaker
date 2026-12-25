@@ -138,6 +138,38 @@ class AiProviderTest extends TestCase
         }
     }
 
+    public function testStaticPrefixIsMarkedForCaching(): void
+    {
+        $ask = function (string $class, string $model): array {
+            $this->provider($class, [self::json(self::turns($class)[1])])->answer($model, 'Sabit', [['role' => 'user', 'text' => 'x']], self::TOOLS, fn() => []);
+            return $this->body(0);
+        };
+        $claude = $ask(ClaudeProvider::class, 'claude-opus-5-6');
+        $this->assertSame(['type' => 'text', 'text' => 'Sabit', 'cache_control' => ['type' => 'ephemeral']], $claude['system'][0]);
+        $this->assertSame(['type' => 'ephemeral'], $claude['cache_control']);
+
+        foreach (['gpt-5' => false, 'gpt-5-2025-08-07' => false, 'gpt-5.5-pro' => false, 'gpt-5.6' => true, 'gpt-5.10' => true, 'gpt-6' => true, 'gpt-6.2-sol' => true] as $model => $marked) {
+            $body = $ask(OpenAiProvider::class, $model);
+            $this->assertArrayNotHasKey('instructions', $body);
+            $this->assertSame(['developer', 'Sabit'], [$body['input'][0]['role'], $body['input'][0]['content'][0]['text']]);
+            $this->assertSame($marked, isset($body['input'][0]['content'][0]['prompt_cache_breakpoint']), $model);
+            $this->assertSame(!$marked, isset($body['prompt_cache_key']), $model);
+        }
+    }
+
+    #[DataProvider('providers')]
+    public function testUsageIsSummedOverRequests(string $class): void
+    {
+        $usage = match ($class) {
+            ClaudeProvider::class => ['input_tokens' => 10, 'cache_read_input_tokens' => 70, 'cache_creation_input_tokens' => 20, 'output_tokens' => 5],
+            OpenAiProvider::class => ['input_tokens' => 100, 'input_tokens_details' => ['cached_tokens' => 70], 'output_tokens' => 5],
+            GeminiProvider::class => ['total_input_tokens' => 100, 'total_cached_tokens' => 70, 'total_output_tokens' => 2, 'total_thought_tokens' => 3],
+        };
+        $provider = $this->provider($class, array_map(fn(array $turn) => self::json(['usage' => $usage] + $turn), self::turns($class)));
+        $provider->answer('m', 's', [['role' => 'user', 'text' => 'x']], self::TOOLS, fn() => ['content' => '{}', 'is_error' => false]);
+        $this->assertSame(['requests' => 2, 'input' => 200, 'cached' => 140, 'output' => 10], $provider->usage());
+    }
+
     public function testConversationsAreNotStoredByProvider(): void
     {
         foreach ([OpenAiProvider::class, GeminiProvider::class] as $class) {

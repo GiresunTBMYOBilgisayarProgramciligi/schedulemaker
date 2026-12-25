@@ -53,10 +53,12 @@ class ClaudeProvider extends AiProvider
             maxTokens: self::MAX_OUTPUT_TOKENS,
             messages: $input,
             model: $model,
+            // Aynı sorunun ardışık istekleri için: konuşmanın sonuna kadar olan bölüm
             cacheControl: ['type' => 'ephemeral'],
             // Güvenlik filtresi zararsız bir soruyu reddederse servis soruyu yedek modelle yanıtlar
             fallbacks: 'default',
-            system: $system,
+            // Farklı sorular için: işlev listesi + sabit talimatlar
+            system: [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
             tools: array_map(fn(array $tool) => [
                 'name' => $tool['name'],
                 'description' => $tool['description'],
@@ -83,7 +85,12 @@ class ClaudeProvider extends AiProvider
             }
         }
 
-        return new AiTurn($calls, $text, [['role' => 'assistant', 'content' => $message->content]]);
+        return new AiTurn($calls, $text, [['role' => 'assistant', 'content' => $message->content]], [
+            // Claude önbellekten okunan ve önbelleğe yazılan tokenları ayrı sayar
+            'input' => $message->usage->inputTokens + ($message->usage->cacheReadInputTokens ?? 0) + ($message->usage->cacheCreationInputTokens ?? 0),
+            'cached' => $message->usage->cacheReadInputTokens ?? 0,
+            'output' => $message->usage->outputTokens,
+        ]);
     }
 
     protected function toolResults(array $results): array

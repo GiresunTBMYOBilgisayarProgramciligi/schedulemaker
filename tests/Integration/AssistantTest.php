@@ -120,7 +120,7 @@ class AssistantTest extends BaseTestCase
                 }
                 protected function request(string $model, string $system, array $input, array $tools): AiTurn
                 {
-                    $this->seen['requests'][] = compact('model', 'system', 'input');
+                    $this->seen['requests'][] = compact('model', 'system', 'input', 'tools');
                     return isset(end($input)['result'])
                         ? new AiTurn([], 'Sonuç: ' . end($input)['result'], [])
                         : new AiTurn([['id' => '1', 'name' => 'sinavlari_listele', 'input' => ['exam_type' => 'final-exam']]], '', []);
@@ -164,6 +164,29 @@ class AssistantTest extends BaseTestCase
             }
         }
         $this->assertSame([], $this->seen);
+    }
+
+    public function testPromptPrefixIsIdenticalForEveryUserAndPage(): void
+    {
+        $pages = [
+            ['submanager', ['schedule_type' => 'final-exam', 'program_id' => $this->program]],
+            ['admin', ['schedule_type' => 'lesson', 'semester' => 'Bahar', 'question' => 'Hangi derslikler boş?']],
+        ];
+        foreach ($pages as [$role, $extra]) {
+            $this->actAs($this->user($role));
+            $this->controller()->saveSetting($this->settingForm());
+            $this->assertSame('success', $this->controller()->ask($this->question($extra))['status']);
+        }
+
+        $prefixes = array_map(fn(array $r) => json_encode([$r['system'], $r['tools']], JSON_UNESCAPED_UNICODE), $this->seen['requests']);
+        $this->assertCount(4, $prefixes);
+        $this->assertCount(1, array_unique($prefixes), 'Talimatlar veya işlev listesi değişirse servislerin önbelleği çalışmaz');
+        $this->assertStringNotContainsString(date('d.m.Y'), $prefixes[0]);
+
+        $message = $this->seen['requests'][0]['input'][0]['text'];
+        $this->assertStringContainsString("(id $this->program)", $message);
+        $this->assertStringContainsString(date('d.m.Y'), $message);
+        $this->assertStringEndsWith('Soru: Salı hangi sınavlar var?', $message);
     }
 
     public function testKeyIsStoredEncryptedPerUserAndCanBeDeleted(): void
@@ -243,8 +266,9 @@ class AssistantTest extends BaseTestCase
         $this->assertTrue($response['checked']);
         $this->assertSame(self::KEY, end($this->seen['keys']));
         $request = $this->seen['requests'][0];
-        $this->assertStringContainsString("$this->tag Programı", $request['system']);
-        $this->assertSame(['önceki', 'cevap', 'Salı hangi sınavlar var?'], array_column($request['input'], 'text'));
+        $texts = array_column($request['input'], 'text');
+        $this->assertSame(['önceki', 'cevap'], array_slice($texts, 0, -1));
+        $this->assertStringContainsString("$this->tag Programı", end($texts));
 
         for ($i = 1; $i < AssistantService::MAX_QUESTIONS_PER_MINUTE; $i++) {
             $this->assertSame('success', $this->controller()->ask($this->question())['status']);

@@ -249,7 +249,7 @@ class LessonServiceTest extends BaseTestCase
         // 1. Yeni UBS dersi ekleme
         $ubsItem = [
             'program_id' => $this->progId,
-            'code' => 'UBS' . rand(100, 999),
+            'code' => 'UBS' . rand(100, 399),
             'name' => 'UBS Test Dersi',
             'group_no' => 1,
             'size' => 45,
@@ -280,7 +280,7 @@ class LessonServiceTest extends BaseTestCase
         // 3. Toplu UBS ders kaydetme
         $bulkItems = [
             [
-                'code' => 'UBS' . rand(100, 999),
+                'code' => 'UBS' . rand(400, 699),
                 'name' => 'Toplu UBS 1',
                 'group_no' => 1,
                 'size' => 30,
@@ -292,7 +292,7 @@ class LessonServiceTest extends BaseTestCase
                 'lecturer_id' => $this->lecturerId,
             ],
             [
-                'code' => 'UBS' . rand(100, 999),
+                'code' => 'UBS' . rand(700, 999),
                 'name' => 'Toplu UBS 2',
                 'group_no' => 1,
                 'size' => 35,

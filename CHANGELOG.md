@@ -5,6 +5,7 @@
 ### Added
 - **Program asistanı:** Ders ve sınav programı düzenleme sayfalarının sağ altındaki düğmeyle açılan sohbet panelinde programlar hakkında soru sorulabilir ("Finalin ilk haftası salı günü hangi sınavlar var?"). Asistan yalnızca okur, programda değişiklik yapamaz. Program düzenleme yetkisi olanlar kullanabilir; her kullanıcı profil sayfasından kendi Claude, Gemini veya OpenAI API anahtarını girer ve modelini seçer. Anahtar şifreli saklanır, sohbet kaydedilmez.
   - Asistan soruya göre 17 salt okunur işlevden uygun olanları kendisi seçer (liste: `docs/asistan_islevleri.md`). Yalnızca kullanıcının yetkisi kapsamındaki veriler gönderilir; hocaların program notları, e-posta adresleri ve parolalar gönderilmez.
+  - İstem önbelleği üç serviste de kullanılır: işlev listesi ve talimatlar her istekte aynıdır, değişen bilgiler son mesajda gider. Kullanım, uygulama günlüğündeki (`app`) "Asistan sorusu yanıtlandı" kaydının `tokens.cached` değerinden izlenir.
   - **Kurulum:** `composer install` çalıştırılmalı, `update-database.sql` uygulanmalı ve sunucunun `api.anthropic.com`, `generativelanguage.googleapis.com` ve `api.openai.com` adreslerine HTTPS çıkışı açık olmalıdır. Anahtarlar `.env` içindeki `APP_KEY` (yoksa `App/storage/app_key.key`) ile şifrelenir; bu değer değişirse kullanıcılar anahtarlarını yeniden girer.
 
 ### Changed

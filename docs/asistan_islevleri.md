@@ -49,6 +49,13 @@ Yapay zekânın gördüğü açıklamalar koddadır (`App/Services/Assistant/Too
 - **Hocaların program notları.** Serbest metindir, sağlık gibi hassas bilgi içerebilir; yurt dışındaki servise aktarılmaz.
 - **E-posta adresleri, parolalar, API anahtarları, e-posta kuyruğu, günlük kayıtları ve sistem ayarları.**
 
+## İstem önbelleği
+
+Servisler, isteğin baştan itibaren öncekiyle birebir aynı olan bölümünü önbellekten indirimli okur. Bu yüzden işlev listesi ve
+talimatlar (`AssistantService::INSTRUCTIONS`) sabittir; tarih, dönem ve seçili program son mesaja eklenir. İşlev açıklamalarına
+kullanıcıya, tarihe veya ayara göre değişen bilgi yazılmamalıdır. Önbellekten okunan miktar, "Asistan sorusu yanıtlandı" günlük
+kaydındaki `tokens` alanındadır (`input`: toplam girdi, `cached`: önbellekten okunan).
+
 ## Yeni işlev eklemek
 
 Uygun sınıfın `tools()` listesine ad, açıklama, parametreler ve çalıştırılacak metot eklenir; yapay zekâya kendiliğinden gönderilir.
