@@ -1,12 +1,27 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.8] - 2026-12-26
+
+> **Yükseltme sırası (v0.3.7'den geçişte):**
+> 1. `update-database.sql` çalıştırılmalıdır (`user_ai_settings` tablosu). Koddan **önce** çalıştırılmalıdır; tablo yokken program düzenleme sayfaları açılmaz.
+> 2. Kod güncellendikten sonra `composer install --no-dev --optimize-autoloader` çalıştırılmalıdır (yeni bağımlılıklar: `anthropic-ai/sdk`, `guzzlehttp/guzzle`).
+>
+> **Yapılandırma:**
+> - Program asistanı için sunucudan `api.anthropic.com`, `generativelanguage.googleapis.com` ve `api.openai.com` adreslerine HTTPS çıkışı açık olmalıdır.
+> - Kullanıcıların API anahtarları `App/.env` içindeki `APP_KEY` (yoksa `App/storage/app_key.key`) ile şifrelenir. İkisi de yoksa ve `App/storage` yazılamıyorsa anahtar kaydedilmez. Bu değer değişirse kullanıcılar anahtarlarını yeniden girer.
+> - Ayarlar > Genel sayfasındaki **Site Adresi** doldurulmalıdır; e-postalardaki bağlantılar bu adresle oluşturulur.
+> - Test (simülasyon) e-postaları artık `Logs/mail_log.html` dosyasına yazılır. Sunucuda önceki sürümden kalan `Public/mail_log.html` varsa silinmelidir; web'den erişilebilir ve şifre bağlantıları içerebilir.
 
 ### Added
-- **Program asistanı:** Ders ve sınav programı düzenleme sayfalarının sağ altındaki düğmeyle açılan sohbet panelinde programlar hakkında soru sorulabilir ("Finalin ilk haftası salı günü hangi sınavlar var?"). Asistan yalnızca okur, programda değişiklik yapamaz. Program düzenleme yetkisi olanlar kullanabilir; her kullanıcı profil sayfasından kendi Claude, Gemini veya OpenAI API anahtarını girer ve modelini seçer. Anahtar şifreli saklanır, sohbet kaydedilmez.
-  - Asistan soruya göre 17 salt okunur işlevden uygun olanları kendisi seçer (liste: `docs/asistan_islevleri.md`). Yalnızca kullanıcının yetkisi kapsamındaki veriler gönderilir; hocaların program notları, e-posta adresleri ve parolalar gönderilmez.
-  - İstem önbelleği üç serviste de kullanılır: işlev listesi ve talimatlar her istekte aynıdır, değişen bilgiler son mesajda gider. Kullanım, uygulama günlüğündeki (`app`) "Asistan sorusu yanıtlandı" kaydının `tokens.cached` değerinden izlenir.
-  - **Kurulum:** `composer install` çalıştırılmalı, `update-database.sql` uygulanmalı ve sunucunun `api.anthropic.com`, `generativelanguage.googleapis.com` ve `api.openai.com` adreslerine HTTPS çıkışı açık olmalıdır. Anahtarlar `.env` içindeki `APP_KEY` (yoksa `App/storage/app_key.key`) ile şifrelenir; bu değer değişirse kullanıcılar anahtarlarını yeniden girer.
+- **Program asistanı:** Ders ve sınav programı düzenleme sayfalarının sağ altındaki düğmeyle açılan sohbet panelinde programlar hakkında soru sorulabilir ("Finalin ilk haftası salı günü hangi sınavlar var?", "Çarşamba 10'da kim gözetmen olabilir?"). Asistan yalnızca okur, programda değişiklik yapamaz.
+  - Program düzenleme yetkisi olanlar kullanabilir. Her kullanıcı profil sayfasından kendi Claude, Gemini veya OpenAI API anahtarını girer ve modelini seçer; kullanım ücreti kendi hesabından düşer. Anahtar şifreli saklanır (AES-256-GCM), istenince silinir.
+  - Yapay zekâ veritabanına bağlanmaz: soruya göre 17 salt okunur işlevden uygun olanları seçer, site yetkiyi denetleyip sonucu gönderir (liste: `docs/asistan_islevleri.md`). Hoca ayrıntıları yalnızca sitede o hocanın profilini görebilen kullanıcıya verilir. Hocaların program notları, e-posta adresleri ve parolalar gönderilmez.
+  - Gözetmen önerisi, sınav düzenleme ekranındaki adayları ve sıralamayı (`ObserverRanking`) kullanır; istenmeyen bölüm ve hocalar sunucuda elenir.
+  - Hata mesajları servisi, nedeni ve hata kodunu gösterir; servis geçici olarak yoğunsa istek yeniden denenir. Bir soru en fazla 110 saniye sürer, kullanıcı dakikada en fazla 10 soru sorabilir.
+  - İstem önbelleği üç serviste de kullanılır: işlev listesi ve talimatlar her istekte aynıdır, değişen bilgiler son mesajda gider. Kullanım, uygulama günlüğündeki (`app`) "Asistan sorusu yanıtlandı" kaydının `tokens` alanından izlenir (`cached`: önbellekten okunan).
+  - Sohbet kaydedilmez. İlk kullanımda verilerin yurt dışındaki servise aktarılacağı onaylatılır; KVKK Aydınlatma Metni'ne ilgili bölüm eklendi.
+- **Site Adresi ayarı** (Ayarlar > Genel, yalnızca admin): E-postalardaki bağlantıların adresi (`general.app_url`).
+- **E-posta günlüğü sayfası** (`/admin/maillog`, yalnızca admin): Simülasyon modunda yakalanan e-postalar buradan görülür ve temizlenir.
 
 ### Changed
 - **Final sınavında günde en fazla 1 sınav kuralı:** Bir sınıfın günlük sınav sınırı artık sınav türüne göre belirlenir: final 1, ara sınav ve bütünleme 2 (`ExamType::maxExamsPerDay`). Sınav eklerken/taşırken çıkan uyarı, Sınav Analizleri sayfasındaki "Günlük Sınav Sınırı" sekmesi ve `bin/exam_daily_limit.php` bu sınırı kullanır. Kural eskisi gibi engelleyici değildir; onaylanırsa kayıt yapılır.
@@ -22,9 +37,29 @@
 - **Mobilde gün gün program görünümü tüm sayfalarda:** Ana sayfa ve panodaki mobil tek gün görünümü (gün seçici, önceki/sonraki gün, kaydırma) profil, ders, derslik, program, bölüm, birim ve program düzenleme sayfalarındaki programlarda da kullanılır. Kod `getSchedule.js`'ten ayrı `scheduleView.js` dosyasına taşındı; program kartı düzenleme sonrası yenilendiğinde seçili gün korunur. Gün kısaltmaları ayırt edilebilir hale getirildi (Pzt/Paz, Cum/Cmt).
 
 ### Security
+- **Yetki yükseltme kapatıldı:** Kullanıcı kendi yetki seviyesinin üzerinde rol atayamaz, kendisinden üst yetkideki kullanıcıyı düzenleyemez ve kendi yetkisini değiştiremez. Kural tekil, toplu ve Excel ile güncellemenin hepsinde geçerlidir (`UserPolicy::assign_role`, `manage_role`).
+- **Yetki yönetimi kapsamı:** Admin dışındakiler yalnızca kendi birimleri içinde yetki verebilir ve görebilir. Birimle sınırlı müdür/müdür yardımcısı, birim alanını boşaltarak tüm birimlerde yetki kazanamaz veya veremez.
+- **Taşımada hedef yetkisi:** Program, bölüm, derslik, bina, kullanıcı ve ders başka bir birim/bölüm/programa eklenirken veya taşınırken hedefte de yetki aranır (form, toplu güncelleme ve Excel).
+- **Program kayıtları:** Ekleme, silme, taşıma ve kilitlemede işleme giren her kaydın gerçek programı denetlenir; istemcinin gönderdiği program numarasına güvenilmez. Hoca kendi programında yalnızca o dönem verdiği dersi yönetebilir ve dersini başkasına devredemez.
+- **Ayarlar yalnızca admin:** Ayar kaydetme ve günlük temizleme uçları admin ile sınırlandı (müdür yardımcısı SMTP sunucusunu değiştirebiliyordu). Yetki kayıtları ayarlar ucundan değiştirilemez.
+- **Bildirim kapsamı:** Bekleyen değişiklikler yalnızca yetkili olunan programlar için listelenir ve bildirilir; diğerleri kuyrukta kalır. Kısmi yetkiyle toplu yayında kapsamın tüm hocalarına e-posta gitmez.
+- **Depolanmış XSS:** Program notları, düzenleyici geri bildirimi ve isimler ekrana yazılırken HTML olarak yorumlanmaz.
+- **E-posta:** Simülasyon e-postaları web'den erişilebilen `Public` klasörü yerine `Logs` klasörüne yazılır. Bağlantı adresi istekteki host başlığı yerine ayarlardan alınır; sahte şifre sıfırlama bağlantısı üretilemez.
+- **Nesne enjeksiyonu:** Kullanıcı metinleri seri çözülmez; seri çözme yalnızca dizi tipli sütunlarda ve sınıflar kapalı yapılır (`Model::fill`).
 - `vlucas/phpdotenv` 5.6.3 → 5.8.1 (1 orta, 3 düşük seviyeli güvenlik uyarısı). Güncellemeden sonra sunucuda `composer install` çalıştırılmalıdır.
 
 ### Fixed
+- **Ayarlar Türkçe yerel ayarlı sunucuda kaydedilemiyordu:** `maxDayIndex` anahtarındaki "I" harfi Türkçe yerelde `a-z` aralığına girmediği için bütün form reddediliyordu.
+- **Kilitli sınav taşınınca kopyalanmıyor:** Eski kayıt silinemezse taşıma iptal edilir; sınav iki yerde kalmaz.
+- **Bağlı dersin fazla saatleri kırpılırken bütün saatleri silinmiyor** (`TimeHelper::getDurationMinutes` saniyeli saat biçimini de okur).
+- **Gözetmen veya derslik silinince bağlı sınav korunur:** Yalnızca silinen kaynağın kaydı kaldırılır ve sınav kayıtlarından da çıkarılır; önceden program açılamıyordu.
+- **Bölüm başkanı atanınca başkanın şifresi bozulmuyor:** Rol güncellenirken kayıtlı şifre yeniden şifreleniyor, kullanıcı giriş yapamıyordu.
+- **Ders birleştirme ve program kaydetme/silme programın kendi dönemini kullanır:** Etkin dönem dışındaki bir program düzenlenirken kayıtlar etkin döneme yazılabiliyordu.
+- **Yayın bildirimi yalnızca gerçekten yayınlanan program varken gönderilir.**
+- **Sınav eklerken gruplu dersler program ve yarıyıla göre ayrılır:** Aynı kodlu dersler farklı programlardaysa tek ders gibi birleştirilmez.
+- **Toplu işlemde kaydedilemeyen ders ataması artık "başarılı" görünmez;** birimi olmayan müdür yetki ekranını kullanabilir.
+- **Şifre sıfırlama formunda geçersiz girişte sunucu hatası (500) yerine doğrulama mesajı gösterilir.**
+- **Program penceresinde sınav haftası geçişi çalışır;** mobilde sabit tablo başlığı yalnızca seçili günü gösterir. Sınav Analizleri sayfasındaki listelerde yükseklik sınırı kaldırıldı.
 - **Tercih ettiği saat sınavla birebir aynı olan gözetmen atanabiliyor:** Gözetmenin takvimindeki tercih kaydı aynı saate görev yazılmasını engellediğinden sınav "Duplicate entry" veritabanı hatasıyla kaydedilemiyordu. Görev artık tercihin yerini alır; tercih görev kaydında (`detail.displaced_preferred`) saklanır ve sınav silinince ya da taşınınca geri yüklenir (`ExamScheduleService::displacePreferredSlot`).
 - **Ders programında ders silinince hocanın tercihi geri geliyor:** Tercih edilen saate konan ders tercihin yerini alıyor, silindiğinde ya da taşındığında tercih geri yüklenmiyordu (geri yükleme çağrısı eski bir düzenlemede kaybolmuştu). Ders kısmen silinirse yalnızca boşalan saatin tercihi geri gelir; o saatte gruptaki başka bir ders duruyorsa tercih o ders de silinince döner.
 - **Mobilde sınav haftası değişince tarih etiketi güncellenir:** Program düzenleme kartı yenilendikten sonra hafta değiştirildiğinde tablo değişiyor, gün seçicinin tarihi eski haftada kalıyordu.

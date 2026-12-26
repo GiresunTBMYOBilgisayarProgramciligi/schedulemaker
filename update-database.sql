@@ -2,7 +2,7 @@
 # Bu dosya yalnızca son yayınlanan sürümden (v0.3.7) sonraki veritabanı değişikliklerini içerir.
 # Sürüm yayınlandığında başlık "#v0.3.7 -> vX.Y.Z" olarak güncellenir; bir sonraki sürümde dosya bu sürümün
 # değişiklikleriyle yeniden başlar (eski bölümler git geçmişindedir: git show v0.3.7:update-database.sql).
-#v0.3.7 -> (yayınlanmadı)
+#v0.3.7 -> v0.3.8
 
 -- ============================================================================
 -- Program asistanı: kullanıcının seçtiği yapay zekâ servisi, modeli ve şifreli API anahtarı
