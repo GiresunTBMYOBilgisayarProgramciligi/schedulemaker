@@ -56,6 +56,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (toggle.dataset.enabled) {
                 await PushNotifications.disable();
             } else if (await Notification.requestPermission() === 'granted') {
+                // Tarayıcı ilk abonelikte bildirim servisine kaydolurken yarım dakika kadar bekletebilir
+                status.textContent = 'açılıyor, biraz sürebilir…';
                 const result = await PushNotifications.subscribe();
                 if (result.status !== 'success') {
                     notify('Bildirimler açılamadı', result.msg, 'danger');
