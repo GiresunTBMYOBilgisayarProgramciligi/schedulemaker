@@ -30,7 +30,7 @@ class EventDispatcher
      * Bir olaya (event) dinleyici (listener) kaydeder.
      * 
      * @param string $eventName Event sınıfının tam adı (örn: UserForgotPasswordEvent::class)
-     * @param callable|string $listener Listener sınıf adı (örn: SendPasswordResetEmailListener::class) veya çağrılabilir fonksiyon
+     * @param callable|string $listener Listener sınıf adı (örn: NotifyPasswordResetListener::class) veya çağrılabilir fonksiyon
      */
     public function listen(string $eventName, $listener): void
     {

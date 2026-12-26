@@ -21,6 +21,26 @@ use function App\Helpers\e;
         <!--end::Start Navbar Links-->
         <!--begin::End Navbar Links-->
         <ul class="navbar-nav ms-auto">
+            <?php if (isset($notification_bell)): ?>
+            <!--begin::Notifications-->
+            <li class="nav-item dropdown" id="notification-bell" data-user-id="<?= (int)$currentUser->id ?>" data-public-key="<?= e($notification_bell['public_key']) ?>">
+                <a class="nav-link" href="/admin/notifications" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Bildirimler">
+                    <i class="bi bi-bell-fill"></i>
+                    <span class="navbar-badge badge text-bg-danger <?= $notification_bell['unread'] ? '' : 'd-none' ?>" id="notification-count"><?= $notification_bell['unread'] ?></span>
+                </a>
+                <div class="dropdown-menu dropdown-menu-lg dropdown-menu-end">
+                    <div class="d-flex justify-content-between align-items-center px-3 py-2">
+                        <strong>Bildirimler</strong>
+                        <button type="button" class="btn btn-sm btn-link p-0" data-notifications-read>Tümünü okundu işaretle</button>
+                    </div>
+                    <div class="dropdown-divider m-0"></div>
+                    <div id="notification-list" class="overflow-auto" style="max-height: 60vh"></div>
+                    <div class="dropdown-divider m-0"></div>
+                    <a href="/admin/notifications" class="dropdown-item dropdown-footer">Tüm bildirimler</a>
+                </div>
+            </li>
+            <!--end::Notifications-->
+            <?php endif; ?>
             <!--begin::Fullscreen Toggle-->
             <li class="nav-item">
                 <a class="nav-link" href="#" data-lte-toggle="fullscreen">

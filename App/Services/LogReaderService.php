@@ -25,7 +25,7 @@ class LogReaderService extends BaseService
      */
     public function getAvailableChannels(): array
     {
-        $defaultChannels = ['app', 'auth', 'database', 'mail', 'queue', 'schedule', 'security', 'system'];
+        $defaultChannels = ['app', 'auth', 'database', 'mail', 'notification', 'queue', 'schedule', 'security', 'system'];
         $foundChannels = [];
 
         if (is_dir($this->logDir)) {

@@ -233,7 +233,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const modal = new Modal();
             modal.prepareModal(
                 'Emin misiniz?',
-                `Seçili kapsamdaki programları <b>${actionText}</b> istediğinize emin misiniz? Bu işlem biraz zaman alabilir ve hocalara iletilecek e-postalar sıraya alınır.`,
+                `Seçili kapsamdaki programları <b>${actionText}</b> istediğinize emin misiniz? Bu işlem biraz zaman alabilir ve hocalara iletilecek bildirimler sıraya alınır.`,
                 true,
                 true,
                 'md'

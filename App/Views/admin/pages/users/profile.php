@@ -235,6 +235,9 @@ use function App\Helpers\getSettingValue;
                 <!-- /.col -->
             </div>
             <!--end::Row-->
+            <?php if (!empty($notification_preferences)): ?>
+                <?php require __DIR__ . '/partials/notification_settings.php'; ?>
+            <?php endif; ?>
             <?php if (!empty($ai_settings)): ?>
                 <?php require __DIR__ . '/partials/ai_settings.php'; ?>
             <?php endif; ?>
@@ -557,12 +560,12 @@ window.loadMyScheduleNotes = async function() {
                                     <div class="col-md-5">
                                         <label class="form-label small fw-bold mb-1">Geri Bildirim / Açıklama:</label>
                                         <input type="text" class="form-control form-control-sm note-feedback-input" 
-                                               placeholder="Hocaya mail ile iletilecek açıklama..." 
+                                               placeholder="Hocaya iletilecek açıklama..." 
                                                value="${escapeHtml(note.editor_feedback || '')}">
                                     </div>
                                     <div class="col-md-3 text-end pt-3">
                                         <button type="button" class="btn btn-sm btn-primary w-100 btn-save-note-status">
-                                            <i class="bi bi-send-fill me-1"></i> Kaydet & Mail Gönder
+                                            <i class="bi bi-send-fill me-1"></i> Kaydet ve Bildir
                                         </button>
                                     </div>
                                 </div>

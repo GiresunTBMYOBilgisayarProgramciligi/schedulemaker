@@ -8,6 +8,7 @@ use App\DTOs\ScheduleNoteDTO;
 use App\DTOs\ScheduleNoteStatusDTO;
 use App\Models\ScheduleNote;
 use App\Models\User;
+use App\Events\ScheduleNoteSavedEvent;
 use App\Events\ScheduleNoteStatusUpdatedEvent;
 use App\Events\ScheduleNoteDeletedEvent;
 use App\Core\EventDispatcher;
@@ -27,12 +28,22 @@ class ScheduleNoteService extends BaseService
     }
 
     /**
-     * Not ekler veya günceller.
+     * Not ekler veya günceller; metin yeni veya değişmişse notu görebilenlere bildirilir.
+     *
+     * @param User|null $author Notu yazan kullanıcı; verilmezse notun sahibi olan hoca
      */
-    public function saveNote(ScheduleNoteDTO $dto): ScheduleNote
+    public function saveNote(ScheduleNoteDTO $dto, ?User $author = null): ScheduleNote
     {
+        $previous = $this->repository->getByUserAndContext($dto->userId, $dto->academicYear, $dto->semester, $dto->scheduleType);
         $note = $this->repository->saveOrUpdate($dto);
         $this->logger->info("Hoca notu kaydedildi", $this->logContext(['note_id' => $note->id, 'user_id' => $dto->userId]));
+
+        /** @var User|null $lecturer */
+        $lecturer = $this->userRepository->find($dto->userId);
+        if ($lecturer && $previous?->note !== $note->note) {
+            EventDispatcher::getInstance()->dispatch(new ScheduleNoteSavedEvent($note, $lecturer, $author ?? $lecturer, $previous !== null));
+        }
+
         return $note;
     }
 

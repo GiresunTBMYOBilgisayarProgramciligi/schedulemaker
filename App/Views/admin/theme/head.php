@@ -16,6 +16,8 @@ $themeMode = (isset($_COOKIE['theme']) && $_COOKIE['theme'] === 'dark') ? 'dark'
     <meta name="csrf-token" content="<?= csrf_token() ?>">
     <title><?= e($page_title) ?> - TMYO Ders Programı</title>
 
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/assets/images/app_icon_192.png">
     <?= $assetManager->renderCss() ?>
     <script>
         // AdminLTE 4'ün işletim sistemine göre otomatik dark temaya geçmesini engellemek

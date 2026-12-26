@@ -8,7 +8,6 @@ use App\DTOs\ScheduleNoteDTO;
 use App\Enums\UserRole;
 use App\Enums\PermissionType;
 use App\Models\Schedule;
-use App\Core\Gate;
 use App\Enums\OwnerType;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\ScheduleNoteRepository;
@@ -83,7 +82,7 @@ class ScheduleNotePolicy extends BasePolicy
     public function canManageLecturerNotes(User $user, int $lecturerId): bool
     {
         static $cache = [];
-        $key = $user->id . ':' . $lecturerId;
+        $key = $user->id . ':' . $user->role . ':' . $lecturerId;
         if (isset($cache[$key])) {
             return $cache[$key];
         }
@@ -95,10 +94,12 @@ class ScheduleNotePolicy extends BasePolicy
             return $cache[$key] = false;
         }
 
+        // Gate oturumdaki kullanıcıya bakar; burada başka kullanıcılar da sorulur (ör. not bildiriminin alıcıları)
+        $schedulePolicy = new SchedulePolicy();
         $userSchedule = new Schedule();
         $userSchedule->owner_type = OwnerType::USER->value;
         $userSchedule->owner_id = $lecturerId;
-        if (Gate::check(PermissionType::UPDATE->value, $userSchedule)) {
+        if ($schedulePolicy->update($user, $userSchedule)) {
             return $cache[$key] = true;
         }
 
@@ -106,7 +107,7 @@ class ScheduleNotePolicy extends BasePolicy
             $programSchedule = new Schedule();
             $programSchedule->owner_type = OwnerType::PROGRAM->value;
             $programSchedule->owner_id = $programId;
-            if (Gate::check(PermissionType::UPDATE->value, $programSchedule)) {
+            if ($schedulePolicy->update($user, $programSchedule)) {
                 return $cache[$key] = true;
             }
         }

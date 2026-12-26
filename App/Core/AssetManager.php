@@ -71,6 +71,9 @@ class AssetManager
         [
             'path' => '/assets/js/csrf.js'
         ],
+        [
+            'path' => '/assets/js/notifications.js'
+        ],
     ];
 
     // Sayfa özel assetleri
@@ -313,6 +316,9 @@ class AssetManager
                 ],
                 [
                     'path' => '/assets/js/admin/AiSettings.js'
+                ],
+                [
+                    'path' => '/assets/js/admin/NotificationSettings.js'
                 ],
             ],
             'css' => [

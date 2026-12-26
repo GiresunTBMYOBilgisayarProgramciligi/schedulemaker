@@ -17,6 +17,7 @@ use App\Controllers\Auth\PasswordResetController;
 use App\Controllers\SettingsController;
 use App\Controllers\ScheduleNoteController;
 use App\Controllers\AssistantController;
+use App\Controllers\NotificationController;
 use App\Controllers\BulkActionController;
 use App\Controllers\LegalController;
 use App\Controllers\PermissionController;
@@ -1040,6 +1041,39 @@ class AjaxRouter extends Router
     public function askAssistantAction(): void
     {
         $this->response = (new AssistantController())->ask($this->data);
+        $this->sendResponse();
+    }
+
+    /*
+     * Bildirimler
+     */
+    public function getNotificationsAction(): void
+    {
+        $this->response = (new NotificationController())->latest();
+        $this->sendResponse();
+    }
+
+    public function markNotificationsReadAction(): void
+    {
+        $this->response = (new NotificationController())->markAllRead();
+        $this->sendResponse();
+    }
+
+    public function saveNotificationPreferencesAction(): void
+    {
+        $this->response = (new NotificationController())->savePreferences($this->data);
+        $this->sendResponse();
+    }
+
+    public function savePushSubscriptionAction(): void
+    {
+        $this->response = (new NotificationController())->subscribe($this->data);
+        $this->sendResponse();
+    }
+
+    public function deletePushSubscriptionAction(): void
+    {
+        $this->response = (new NotificationController())->unsubscribe($this->data);
         $this->sendResponse();
     }
 }

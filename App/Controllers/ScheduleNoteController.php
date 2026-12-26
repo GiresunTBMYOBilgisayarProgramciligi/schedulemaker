@@ -39,7 +39,7 @@ class ScheduleNoteController extends Controller
 
         Gate::authorize('create', ScheduleNote::class, "Not ekleme yetkiniz yok.", $dto);
 
-        $note = $this->service->saveNote($dto);
+        $note = $this->service->saveNote($dto, $currentUser);
 
         return [
             "status" => "success",

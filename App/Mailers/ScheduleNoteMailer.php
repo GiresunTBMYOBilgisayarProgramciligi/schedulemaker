@@ -8,6 +8,7 @@ use App\Enums\ScheduleNoteStatus;
 use App\Models\ScheduleNote;
 use App\Models\User;
 use Exception;
+use function App\Helpers\appUrl;
 
 class ScheduleNoteMailer extends Mailer
 {
@@ -42,6 +43,36 @@ class ScheduleNoteMailer extends Mailer
             ]);
 
             $this->mailer->Body = $body;
+
+            return $this->send();
+        } catch (Exception $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Eklenen veya değiştirilen program notunu, notu görebilen kullanıcıya e-posta ile bildirir.
+     *
+     * @param string $path Notun görülebildiği site içi sayfa
+     */
+    public function sendNoteAddedEmail(User $recipient, ScheduleNote $note, User $lecturer, User $author, bool $isUpdate, string $path): bool
+    {
+        try {
+            if (empty($recipient->mail)) {
+                return false;
+            }
+
+            $this->resetMailerState();
+            $this->mailer->addAddress($recipient->mail, $recipient->getFullName());
+            $this->mailer->Subject = ($isUpdate ? 'Program Notu Güncellendi: ' : 'Yeni Program Notu: ') . $lecturer->getFullName();
+            $this->mailer->Body = View::renderEmail('schedule_note_added', [
+                'recipient' => $recipient,
+                'note'      => $note,
+                'lecturer'  => $lecturer,
+                'author'    => $author,
+                'isUpdate'  => $isUpdate,
+                'noteUrl'   => appUrl() . $path,
+            ]);
 
             return $this->send();
         } catch (Exception $e) {

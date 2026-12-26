@@ -2,20 +2,22 @@
 
 use App\Core\EventDispatcher;
 use App\Events\UserForgotPasswordEvent;
-use App\Listeners\SendPasswordResetEmailListener;
+use App\Listeners\NotifyPasswordResetListener;
+use App\Events\ScheduleNoteSavedEvent;
+use App\Listeners\NotifyScheduleNoteSavedListener;
 use App\Events\ScheduleNoteStatusUpdatedEvent;
-use App\Listeners\SendScheduleNoteFeedbackEmailListener;
+use App\Listeners\NotifyScheduleNoteAnsweredListener;
 use App\Events\ChairpersonChangedEvent;
 use App\Listeners\SyncChairpersonRoleListener;
 use App\Events\ScheduleChangesNotifiedEvent;
-use App\Listeners\SendScheduleChangesEmailListener;
+use App\Listeners\NotifyScheduleChangesListener;
 use App\Events\SchedulePublishedEvent;
-use App\Listeners\SendSchedulePublishedEmailListener;
+use App\Listeners\NotifySchedulePublishedListener;
 use App\Events\LessonAssignedEvent;
 use App\Listeners\SyncLecturerAffiliationsListener;
 
 use App\Events\ScheduleNoteDeletedEvent;
-use App\Listeners\SendScheduleNoteDeletedEmailListener;
+use App\Listeners\NotifyScheduleNoteDeletedListener;
 
 $dispatcher = EventDispatcher::getInstance();
 
@@ -23,17 +25,22 @@ $dispatcher = EventDispatcher::getInstance();
 
 $dispatcher->listen(
     UserForgotPasswordEvent::class,
-    SendPasswordResetEmailListener::class
+    NotifyPasswordResetListener::class
+);
+
+$dispatcher->listen(
+    ScheduleNoteSavedEvent::class,
+    NotifyScheduleNoteSavedListener::class
 );
 
 $dispatcher->listen(
     ScheduleNoteStatusUpdatedEvent::class,
-    SendScheduleNoteFeedbackEmailListener::class
+    NotifyScheduleNoteAnsweredListener::class
 );
 
 $dispatcher->listen(
     ScheduleNoteDeletedEvent::class,
-    SendScheduleNoteDeletedEmailListener::class
+    NotifyScheduleNoteDeletedListener::class
 );
 
 $dispatcher->listen(
@@ -43,12 +50,12 @@ $dispatcher->listen(
 
 $dispatcher->listen(
     ScheduleChangesNotifiedEvent::class,
-    SendScheduleChangesEmailListener::class
+    NotifyScheduleChangesListener::class
 );
 
 $dispatcher->listen(
     SchedulePublishedEvent::class,
-    SendSchedulePublishedEmailListener::class
+    NotifySchedulePublishedListener::class
 );
 
 $dispatcher->listen(

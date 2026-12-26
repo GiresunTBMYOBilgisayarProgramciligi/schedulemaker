@@ -54,6 +54,17 @@ class ScheduleNote extends Model
     }
 
     /**
+     * Notun ait olduğu dönem ve program (örn: "2026 - 2027 Güz Final programı").
+     */
+    public function getContextLabel(): string
+    {
+        $schedule = new Schedule();
+        $schedule->type = $this->schedule_type;
+
+        return "{$this->academic_year} {$this->semester} {$schedule->getScheduleTypeName()} programı";
+    }
+
+    /**
      * Dizi verisinden model örneği oluşturur ve doldurur.
      */
     public function createFromParams(array $params): self

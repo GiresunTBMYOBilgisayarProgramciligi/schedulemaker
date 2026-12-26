@@ -42,6 +42,7 @@ use App\Services\Schedule\ExamAnalysisService;
 use App\Validators\Schedule\ExamAnalysisFilterValidator;
 use App\Services\Schedule\SchedulePublishService;
 use App\Services\MailQueueService;
+use App\Services\Notification\NotificationService;
 use App\Services\ProgramService;
 use App\Services\UserService;
 use App\Services\BuildingService;
@@ -451,6 +452,8 @@ class AdminPageController extends Controller
         return [
             "user" => $user,
             "ai_settings" => $aiSettings,
+            // Bildirim tercihleri de kişiye özeldir
+            "notification_preferences" => $user->id === $currentUser->id ? (new NotificationService())->preferences($user) : null,
             "groupedAssignments" => $groupedAssignments,
             "canEditSpecialFields" => Gate::allowsRole('submanager') || ($currentUser->role === 'department_head' && $currentUser->id !== $user->id),
 
@@ -1487,6 +1490,17 @@ class AdminPageController extends Controller
             'building'   => $building,
             'units'      => $units,
             'page_title' => ($building->name ?? '') . ' Düzenle',
+        ];
+    }
+
+    /**
+     * Kullanıcının bildirimleri sayfası
+     */
+    public function getNotificationsPageData(User $currentUser): array
+    {
+        return [
+            "page_title" => "Bildirimler",
+            "notifications" => (new NotificationService())->latest($currentUser),
         ];
     }
 }

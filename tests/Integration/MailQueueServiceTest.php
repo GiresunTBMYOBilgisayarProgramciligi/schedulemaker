@@ -10,7 +10,7 @@ use App\Models\Schedule;
 use App\Models\User;
 use App\Enums\OwnerType;
 use App\Events\SchedulePublishedEvent;
-use App\Listeners\SendSchedulePublishedEmailListener;
+use App\Listeners\NotifySchedulePublishedListener;
 
 class MailQueueServiceTest extends BaseTestCase
 {
@@ -102,7 +102,7 @@ class MailQueueServiceTest extends BaseTestCase
         ]);
         $schedule->create();
 
-        $listener = new SendSchedulePublishedEmailListener();
+        $listener = new NotifySchedulePublishedListener();
         $listener->handle(new SchedulePublishedEvent($schedule->id));
 
         $queuedItem = (new MailQueue())->get()->where(['to_email' => $lecturer->mail])->first();

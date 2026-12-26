@@ -20,7 +20,9 @@ use App\Enums\OwnerType;
 use App\Core\Gate;
 use App\Enums\PermissionType;
 use App\Models\User;
-use App\Mailers\ScheduleMailer;
+use App\Notifications\AffiliationSchedulePublishedNotification;
+use App\Notifications\CrossUnitSchedulePublishedNotification;
+use App\Services\Notification\NotificationService;
 use Exception;
 use function App\Helpers\getSettingValue;
 
@@ -59,13 +61,13 @@ class SchedulePublishService extends BaseService
 
         $msg = "Program " . $actionText;
         if ($publishStatus && $result['notified_users'] > 0) {
-            $msg .= " (hocaya e-posta gönderildi)";
+            $msg .= " (hocaya bildirim gönderildi)";
         }
         if ($publishStatus && $crossUnitNotified > 0) {
-            $msg .= " (Farklı birimden $crossUnitNotified hocaya bilgilendirme e-postası gönderildi)";
+            $msg .= " (Farklı birimden $crossUnitNotified hocaya bildirim gönderildi)";
         }
         if ($publishStatus && $staffNotified > 0) {
-            $msg .= " (Kadrodaki $staffNotified hocaya bilgilendirme e-postası gönderildi)";
+            $msg .= " (Kadrodaki $staffNotified hocaya bildirim gönderildi)";
         }
 
         return [
@@ -81,7 +83,7 @@ class SchedulePublishService extends BaseService
 
     /**
      * Tek bir schedule'ın yayın durumunu günceller. Yayınlanıyorsa SchedulePublishedEvent tetikler
-     * (hoca programı için e-posta kuyruğa eklenir). Tüm yayınlama yolları bu metodu kullanır.
+     * (hoca programı için hocaya bildirim gider). Tüm yayınlama yolları bu metodu kullanır.
      *
      * @return array{notified_users: int}
      */
@@ -103,7 +105,7 @@ class SchedulePublishService extends BaseService
     }
 
     /**
-     * Program programı yayınlandığında hocalara bilgilendirme e-postası gönderir:
+     * Program programı yayınlandığında hocalara bildirim gönderir:
      *  - Programın derslerine giren ancak kadrosunda olmayan (farklı birim/bölüm/program) hocalar
      *  - Programa kadrolu hocalar (hoca programları ayrıca yayınlanana kadar ek içermeyen bilgilendirme)
      *
@@ -364,7 +366,7 @@ class SchedulePublishService extends BaseService
         $crossUnitNotified = 0;
         $staffNotified = 0;
         // Bildirimler yalnızca bu işlemde gerçekten yayınlanan program olduğunda gönderilir (tekrar basışta
-        // veya yetki dışı kapsamda mükerrer e-posta gitmez). Kapsamdaki sınıf programlarının bir kısmına yetkisi
+        // veya yetki dışı kapsamda mükerrer bildirim gitmez). Kapsamdaki sınıf programlarının bir kısmına yetkisi
         // olmayan kullanıcı, kapsamın tamamı adına bildirim gönderemez.
         if ($publishStatus && $ownerTypeTab === null && $count > 0 && $fullScope) {
             $crossUnitNotified = $this->notifyCrossUnitUsers($scheduleIdsData['cross_unit_users'], $scope, $scopeId, $semester, $academicYear, $type);
@@ -403,37 +405,32 @@ class SchedulePublishService extends BaseService
         ['unit' => $unitName, 'department' => $departmentName, 'program' => $programName] = $this->resolveScopeNames($scope, $scopeId);
         $typeLabel = $this->getScheduleTypeLabel($type);
 
-        $mailer = new ScheduleMailer();
+        $notifications = new NotificationService();
 
         foreach ($crossUnitUsers as $lecturerId => $lessonIds) {
             $lecturer = (new User())->find($lecturerId);
-            if ($lecturer && !empty($lecturer->mail)) {
-                $lessonNames = [];
-                if (!empty($lessonIds)) {
-                    $lessons = (new Lesson())->get()->where(['id' => ['in' => $lessonIds]])->all();
-                    $lessonNames = array_map(fn($l) => ($l->code ? "{$l->code} - " : "") . $l->name, $lessons);
-                }
-
-                $queueId = $mailer->queueCrossUnitNotification(
-                    $lecturer,
-                    $unitName,
-                    $typeLabel,
-                    $semester,
-                    $academicYear,
-                    $departmentName ?: null,
-                    $programName ?: null,
-                    $lessonNames
-                );
-                if ($queueId > 0) {
-                    $count++;
-                }
+            if (!$lecturer) {
+                continue;
+            }
+            $lessons = $lessonIds ? (new Lesson())->get()->where(['id' => ['in' => $lessonIds]])->all() : [];
+            $notified = $notifications->notify($lecturer, new CrossUnitSchedulePublishedNotification(
+                $unitName,
+                $typeLabel,
+                $semester,
+                $academicYear,
+                $departmentName ?: null,
+                $programName ?: null,
+                array_map(fn($l) => ($l->code ? "{$l->code} - " : "") . $l->name, $lessons)
+            ));
+            if ($notified) {
+                $count++;
             }
         }
         return $count;
     }
 
     /**
-     * Kapsama kadrolu akademik personele kapsamın programının yayınlandığını bildirir (ek içermeyen e-posta).
+     * Kapsama kadrolu akademik personele kapsamın programının yayınlandığını bildirir .
      *
      * @param int[] $staffUserIds
      */
@@ -445,24 +442,20 @@ class SchedulePublishService extends BaseService
 
         ['unit' => $unitName, 'department' => $departmentName, 'program' => $programName] = $this->resolveScopeNames($scope, $scopeId);
         $typeLabel = $this->getScheduleTypeLabel($type);
-        $mailer = new ScheduleMailer();
+        $notifications = new NotificationService();
+        $notification = new AffiliationSchedulePublishedNotification(
+            $scope,
+            $typeLabel,
+            $semester,
+            $academicYear,
+            $unitName,
+            $departmentName ?: null,
+            $programName ?: null
+        );
 
         $count = 0;
         foreach ((new User())->get()->where(['id' => ['in' => $staffUserIds]])->all() as $lecturer) {
-            if (!$lecturer->isAcademic() || empty($lecturer->mail)) {
-                continue;
-            }
-            $queueId = $mailer->queueAffiliationPublishedNotification(
-                $lecturer,
-                $scope,
-                $typeLabel,
-                $semester,
-                $academicYear,
-                $unitName,
-                $departmentName ?: null,
-                $programName ?: null
-            );
-            if ($queueId > 0) {
+            if ($lecturer->isAcademic() && $notifications->notify($lecturer, $notification)) {
                 $count++;
             }
         }
@@ -705,7 +698,7 @@ class SchedulePublishService extends BaseService
             $notifiedCount++;
         }
 
-        $this->logger->info("Değişiklik bildirimleri gönderildi: {$notifiedCount} öğretim elemanına e-posta iletildi.", $this->logContext([
+        $this->logger->info("Değişiklik bildirimleri gönderildi: {$notifiedCount} öğretim elemanına bildirim iletildi.", $this->logContext([
             'notified_count' => $notifiedCount,
             'total_changes' => count($changes)
         ]));

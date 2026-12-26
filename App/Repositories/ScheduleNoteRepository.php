@@ -110,6 +110,25 @@ class ScheduleNoteRepository extends BaseRepository
     }
 
     /**
+     * Hoca notlarını yönetebilecek kullanıcı adayları: yönetici roller, bölüm başkanları ve özel yetki verilenler.
+     * Belirli bir hocanın notuna yetkileri ScheduleNotePolicy ile ayrıca denetlenir.
+     *
+     * @return User[]
+     */
+    public function getNoteManagerCandidates(): array
+    {
+        $ids = $this->db->query("
+            SELECT id FROM users WHERE role IN ('admin', 'manager', 'submanager', 'department_head')
+            UNION
+            SELECT chairperson_id FROM departments WHERE chairperson_id IS NOT NULL
+            UNION
+            SELECT u.id FROM users u JOIN settings s ON s.`group` = 'permissions' AND s.`key` = CONCAT('user_', u.id)
+        ")->fetchAll(\PDO::FETCH_COLUMN);
+
+        return $ids ? (new User())->get()->where(['id' => ['in' => array_map('intval', $ids)]])->all() : [];
+    }
+
+    /**
      * Birimdeki tüm hocaların (kadro, affiliation veya birim derslerine atanmış) seçili döneme ait notlarını getirir.
      */
     public function getUnitNotes(int $unitId, string $academicYear, string $semester, string $scheduleType): array

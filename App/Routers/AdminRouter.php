@@ -15,6 +15,8 @@ use App\Controllers\LessonController;
 use App\Middlewares\AuthMiddleware;
 use App\Attributes\AuthRequired;
 use App\Core\Router;
+use App\Services\Notification\NotificationService;
+use App\Services\Notification\PushService;
 use App\Models\User;
 use Exception;
 
@@ -34,6 +36,29 @@ class AdminRouter extends Router
         $this->currentUser = AuthMiddleware::user();
         $this->view_data['currentUser'] = $this->currentUser;
         $this->pageController = new AdminPageController();
+        if ($this->currentUser) {
+            $this->view_data['notification_bell'] = [
+                'unread'     => (new NotificationService())->unreadCount($this->currentUser),
+                'public_key' => (new PushService())->publicKey(),
+            ];
+        }
+    }
+
+    /*
+     * Bildirimler
+     */
+    public function NotificationsAction(): void
+    {
+        $this->view_data = array_merge($this->view_data, $this->pageController->getNotificationsPageData($this->currentUser));
+        $this->callView("admin/notifications/index");
+    }
+
+    /**
+     * Bildirime tıklanınca: okundu işaretler ve ilgili sayfaya yönlendirir.
+     */
+    public function OpenNotificationAction($id = null): void
+    {
+        $this->Redirect((new NotificationService())->open($this->currentUser, (int)$id), false);
     }
 
     /**

@@ -73,6 +73,11 @@
                         Kişisel iletişim bilgileri (cep telefonu, özel e-posta, T.C. kimlik numarası vb.) veya personelin kişisel kısıt tercihleri <strong>asla kamuya açık şekilde yayınlanmaz</strong>.
                     </p>
                     <p>
+                        <strong>Telefon ve tarayıcı bildirimleri:</strong> Bildirimleri bir cihazda açarsanız, tarayıcınızın o cihaz için ürettiği bildirim adresi ve şifreleme anahtarları
+                        sistemimizde saklanır. Bildirimler, tarayıcı üreticisinin (Google, Apple, Mozilla veya Microsoft) yurt dışındaki bildirim servisi üzerinden, içeriği yalnızca
+                        cihazınızın çözebileceği şekilde şifrelenerek iletilir. Bildirimleri profil sayfanızdan istediğiniz zaman kapatabilirsiniz; kapattığınızda cihaz bilgisi silinir.
+                    </p>
+                    <p>
                         <strong>Program asistanı:</strong> Program düzenleme yetkisi olan personel, isterse kendi hesabıyla bir yapay zekâ servisini (Anthropic Claude,
                         Google Gemini veya OpenAI) kullanan program asistanından yararlanabilir. Asistana soru sorulduğunda soru metni ile yalnızca cevap için gereken
                         program bilgileri (öğretim elemanının unvanı, adı ve bölümü, ders, sınav, gözetmenlik, ders yükü, saat tercihi ve derslik bilgileri) seçilen servisin yurt dışındaki sunucularına aktarılır.

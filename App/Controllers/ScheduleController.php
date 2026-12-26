@@ -997,13 +997,13 @@ class ScheduleController extends Controller
         
         $msg = $action ? "$count adet program başarıyla yayınlandı." : "$count adet program yayından kaldırıldı.";
         if ($action && $notifiedCount > 0) {
-            $msg .= " ($notifiedCount hocaya e-posta gönderildi)";
+            $msg .= " ($notifiedCount hocaya bildirim gönderildi)";
         }
         if ($action && $crossUnitCount > 0) {
-            $msg .= " (Farklı birimden $crossUnitCount hocaya bilgilendirme e-postası gönderildi)";
+            $msg .= " (Farklı birimden $crossUnitCount hocaya bildirim gönderildi)";
         }
         if ($action && ($result['staff_notified'] ?? 0) > 0) {
-            $msg .= " (Kadrodaki {$result['staff_notified']} hocaya bilgilendirme e-postası gönderildi)";
+            $msg .= " (Kadrodaki {$result['staff_notified']} hocaya bildirim gönderildi)";
         }
 
         $mailDriver = getSettingValue('mail_driver', 'mail', 'log');
@@ -1067,7 +1067,7 @@ class ScheduleController extends Controller
 
         return [
             "status" => "success",
-            "msg"    => "$notifiedCount hocaya ait değişiklik bildirimleri e-posta kuyruğuna eklendi."
+            "msg"    => "$notifiedCount hocaya değişiklik bildirimi gönderildi."
         ];
     }
 
