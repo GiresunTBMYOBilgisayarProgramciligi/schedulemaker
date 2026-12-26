@@ -1,5 +1,28 @@
 # Changelog
 
+## [Yayınlanmadı]
+
+> **Yükseltme sırası (v0.3.8'den geçişte):**
+> 1. `update-database.sql` çalıştırılmalıdır (`notifications`, `notification_preferences`, `push_subscriptions`, `push_queue` tabloları). Yeni kod tablolar olmadan yönetim panelini açamaz.
+> 2. `composer install --no-dev --optimize-autoloader` çalıştırılmalıdır (yeni bağımlılık: `minishlink/web-push`).
+>
+> **Yapılandırma:**
+> - Telefon/tarayıcı bildirimleri için site **https** ile açılmalı ve `bin/queue_runner.php` cron ile dakikada bir çalışmalıdır (e-posta kuyruğuyla aynı görev).
+> - Bildirim anahtarı ilk kullanımda `App/storage/vapid_keys.json` dosyasına üretilir; cron kullanıcısı bu dosyayı okuyabilmelidir. Dosya silinirse cihazlar, kullanıcı siteyi bir sonraki açışında yeniden kaydolur.
+> - Sunucudan Google, Mozilla, Apple ve Microsoft bildirim servislerine HTTPS çıkışı açık olmalıdır.
+
+### Added
+- **Bildirim sistemi:** E-postayla gönderilen bilgiler (program yayınlandı, programda değişiklik, program notuna yanıt, şifre sıfırlama isteği) menü çubuğundaki zilde ve Bildirimler sayfasında da görünür. Bildirimler 90 gün saklanır.
+- **Telefon ve tarayıcı bildirimleri:** Kullanıcı profil sayfasından bulunduğu cihazda açar; site kapalıyken de bildirim gelir. Çıkış yapılınca o cihazda kapanır. iPhone'da site önce ana ekrana eklenmelidir.
+- **Bildirim tercihleri:** Profil sayfasında her bildirim türü için e-posta, site içi ve telefon/tarayıcı ayrı ayrı açılıp kapatılır. Şifre sıfırlama e-postası kapatılamaz.
+- **Program notu bildirimi:** Ders veya sınav programı notu eklendiğinde ya da metni değiştiğinde, notu görebilen herkese bildirilir; notu yazana gönderilmez.
+
+### Changed
+- E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
+
+### Fixed
+- Not görme yetkisi denetimi, sorulan kullanıcı yerine kısmen oturumdaki kullanıcının yetkisine bakıyordu.
+
 ## [0.3.8] - 2026-12-26
 
 > **Yükseltme sırası (v0.3.7'den geçişte):**

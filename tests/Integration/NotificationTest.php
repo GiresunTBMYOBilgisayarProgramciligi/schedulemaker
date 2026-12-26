@@ -9,12 +9,19 @@ use App\Core\Mailer;
 use App\DTOs\PushSubscriptionDTO;
 use App\DTOs\ScheduleNoteDTO;
 use App\Enums\NotificationType;
+use App\Events\ScheduleChangesNotifiedEvent;
+use App\Events\ScheduleNoteDeletedEvent;
+use App\Events\ScheduleNoteStatusUpdatedEvent;
+use App\Events\SchedulePublishedEvent;
 use App\Events\UserForgotPasswordEvent;
 use App\Core\EventDispatcher;
 use App\Exceptions\ValidationException;
+use App\Models\ScheduleNote;
 use App\Models\User;
+use App\Notifications\Notification;
 use App\Services\Notification\NotificationService;
 use App\Services\Notification\PushService;
+use App\Services\Schedule\SchedulePublishService;
 use App\Services\ScheduleNoteService;
 use App\Validators\PushSubscriptionValidator;
 use GuzzleHttp\Client;
@@ -149,6 +156,61 @@ class NotificationTest extends BaseTestCase
         $this->saveNote($lecturer, 'Çarşamba olmasın');
         $this->assertCount(2, $this->notifications($submanager));
         $this->assertStringContainsString('güncellendi', $this->notifications($submanager)[0]['title']);
+    }
+
+    public function testMailedInformationIsAlsoShownInTheSite(): void
+    {
+        $lecturer = $this->lecturer();
+        $editor = $this->user('admin');
+        $schedule = ['owner_type' => 'user', 'owner_id' => $lecturer->id, 'semester_no' => 1, 'semester' => 'Güz', 'academic_year' => '2026 - 2027', 'is_published' => 1];
+        $note = new ScheduleNote();
+        $note->fill(['user_id' => $lecturer->id, 'academic_year' => '2026 - 2027', 'semester' => 'Güz', 'schedule_type' => 'final-exam', 'note' => 'x', 'status' => 'rejected']);
+
+        $dispatcher = EventDispatcher::getInstance();
+        $dispatcher->dispatch(new SchedulePublishedEvent($this->insert('schedules', $schedule + ['type' => 'final-exam'])));
+        $dispatcher->dispatch(new ScheduleChangesNotifiedEvent($lecturer->id, [['action' => 'moved'], ['action' => 'moved']]));
+        $dispatcher->dispatch(new ScheduleNoteStatusUpdatedEvent($note, $lecturer, $editor));
+        $dispatcher->dispatch(new ScheduleNoteDeletedEvent($note, $lecturer, $editor));
+
+        $this->assertSame([
+            ['Program notunuz silindi', '/admin/profile#notes'],
+            ['Program notunuz: Reddedildi', '/admin/profile#notes'],
+            ['Programınızda değişiklik yapıldı', '/admin/profile#schedule'],
+            ['Final programınız yayınlandı', '/admin/profile#exams'],
+        ], array_map(fn(array $n) => [$n['title'], $n['url']], $this->notifications($lecturer)));
+        $this->assertSame(4, count(Mailer::getSentMails()));
+    }
+
+    public function testProgramPublishNotifiesStaffAndVisitingLecturers(): void
+    {
+        $staff = $this->lecturer();
+        $visitor = $this->user('lecturer', ['mail' => '']);
+        $lessonId = $this->insert('lessons', ['name' => 'Bildirim Dersi', 'code' => 'BLD' . random_int(100000, 999999), 'department_id' => $this->departmentId, 'program_id' => $this->programId, 'semester_no' => 1, 'hours' => 2, 'size' => 10]);
+        $this->insert('lesson_assignments', ['lesson_id' => $lessonId, 'lecturer_id' => $visitor->id, 'semester' => 'Güz', 'academic_year' => '2026 - 2027']);
+        $scheduleId = $this->insert('schedules', ['type' => 'lesson', 'owner_type' => 'program', 'owner_id' => $this->programId, 'semester_no' => 1, 'semester' => 'Güz', 'academic_year' => '2026 - 2027', 'is_published' => 0]);
+        $this->login($this->user('admin'));
+
+        $result = (new SchedulePublishService())->togglePublish($scheduleId);
+
+        $this->assertSame([1, 1], [$result['cross_unit_notified'], $result['staff_notified']]);
+        $this->assertSame('Programınızın Ders programı yayınlandı', $this->notifications($staff)[0]['title']);
+        // E-postası olmayan hoca da site içinden haberdar olur
+        $this->assertSame('Ders verdiğiniz bir programın Ders programı yayınlandı', $this->notifications($visitor)[0]['title']);
+    }
+
+    public function testFailingMailDoesNotStopOtherChannels(): void
+    {
+        $user = $this->lecturer();
+        $notification = new class extends Notification {
+            public function type(): NotificationType { return NotificationType::SCHEDULE_CHANGED; }
+            public function title(): string { return 'Başlık'; }
+            public function body(): string { return 'Metin'; }
+            public function url(): string { return '/'; }
+            public function sendMail(User $user): bool { throw new \RuntimeException('e-posta hatası'); }
+        };
+
+        $this->assertTrue((new NotificationService())->notify($user, $notification));
+        $this->assertCount(1, $this->notifications($user));
     }
 
     public function testPreferencesDecideTheChannels(): void

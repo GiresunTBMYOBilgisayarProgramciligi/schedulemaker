@@ -41,4 +41,6 @@ sudo chmod 2775 Logs && sudo chmod 2770 App/storage
 sudo chmod g+rw Logs/*.log App/storage/*
 ```
 ## Notlar
+
+- Bildirim sistemi (e-posta, site içi, telefon/tarayıcı) ve gereksinimleri: [docs/bildirimler.md](docs/bildirimler.md)
 Hata mesajları Router sınıflarında toplanır. Daha alt katmanlarda hata mesajı gösterilmez. 

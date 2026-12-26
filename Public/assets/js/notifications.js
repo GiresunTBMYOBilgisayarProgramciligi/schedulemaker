@@ -78,7 +78,7 @@ const PushNotifications = (() => {
     };
 
     /**
-     * Tarayıcı aboneliği yenilediyse sunucuya bildirir; aboneliği başka bir kullanıcı açtıysa kapatır.
+     * Tarayıcı aboneliği yenilediyse veya sunucunun anahtarı değiştiyse yeniden kaydeder; aboneliği başka bir kullanıcı açtıysa kapatır.
      */
     const sync = async () => {
         const owner = localStorage.getItem(USER_KEY);
@@ -88,7 +88,11 @@ const PushNotifications = (() => {
             await sub?.unsubscribe();
             localStorage.removeItem(USER_KEY);
             localStorage.removeItem(ENDPOINT_KEY);
-        } else if (Notification.permission === 'granted' && bell().dataset.publicKey && sub?.endpoint !== localStorage.getItem(ENDPOINT_KEY)) {
+            return;
+        }
+        const key = bell().dataset.publicKey;
+        if (Notification.permission !== 'granted' || !key) return;
+        if (!sub || sub.endpoint !== localStorage.getItem(ENDPOINT_KEY) || !usesKey(sub, keyBytes(key))) {
             await subscribe();
         }
     };

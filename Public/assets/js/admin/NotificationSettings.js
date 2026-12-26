@@ -32,7 +32,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const unavailableReason = () => {
         if (!window.isSecureContext) return 'açılamıyor; site https ile açılmalı.';
         if (!PushNotifications.isSupported()) {
-            return /iPhone|iPad/.test(navigator.userAgent)
+            // iPad kendini Mac olarak tanıtır
+            const isApplePhone = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+            return isApplePhone
                 ? 'açılamıyor; Safari\'de Paylaş > Ana Ekrana Ekle deyip siteyi ana ekrandaki simgeden açın.'
                 : 'bu tarayıcıda desteklenmiyor.';
         }

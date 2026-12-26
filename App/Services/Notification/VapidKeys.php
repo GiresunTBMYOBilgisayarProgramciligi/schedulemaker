@@ -9,7 +9,7 @@ use RuntimeException;
 /**
  * Sunucuyu push servislerine tanıtan anahtar çifti (VAPID). İlk kullanımda üretilip App/storage içinde saklanır.
  *
- * Abonelikler bu anahtara bağlıdır; dosya silinirse kullanıcılar bildirimleri yeniden açmalıdır. Veritabanı başka bir
+ * Abonelikler bu anahtara bağlıdır; dosya silinirse cihazlar, kullanıcı siteyi bir sonraki açışında yeniden kaydolur. Veritabanı başka bir
  * kuruluma kopyalandığında oradaki anahtar farklı olacağından gerçek kullanıcıların cihazlarına bildirim gitmez.
  */
 final class VapidKeys

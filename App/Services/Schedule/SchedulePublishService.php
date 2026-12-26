@@ -430,7 +430,7 @@ class SchedulePublishService extends BaseService
     }
 
     /**
-     * Kapsama kadrolu akademik personele kapsamın programının yayınlandığını bildirir .
+     * Kapsama kadrolu akademik personele kapsamın programının yayınlandığını bildirir.
      *
      * @param int[] $staffUserIds
      */
