@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Exceptions\AiAssistantException;
 use App\Services\Assistant\AiProvider;
+use App\Services\Assistant\AiTurn;
 use App\Services\Assistant\ClaudeProvider;
 use App\Services\Assistant\GeminiProvider;
 use App\Services\Assistant\OpenAiProvider;
@@ -37,7 +38,7 @@ class AiProviderTest extends TestCase
 
         $client = new Client(['handler' => $stack, 'http_errors' => false]);
 
-        return $class === ClaudeProvider::class ? new $class(self::KEY, $client) : new $class(self::KEY, $client, [0, 0]);
+        return new $class(self::KEY, $client, [0, 0]);
     }
 
     private static function json(array $body, int $status = 200): Response
@@ -219,20 +220,61 @@ class AiProviderTest extends TestCase
     public function testTemporaryOverloadIsRetriedThenExplained(): void
     {
         $busy = fn() => self::json(['error' => ['code' => 'service_unavailable', 'message' => '']], 503);
-        foreach ([OpenAiProvider::class => 'OpenAI', GeminiProvider::class => 'Gemini'] as $class => $label) {
+        foreach ([ClaudeProvider::class => 'Claude', OpenAiProvider::class => 'OpenAI', GeminiProvider::class => 'Gemini'] as $class => $label) {
             $answer = $this->provider($class, [$busy(), $busy(), self::json(self::turns($class)[1])])
                 ->answer('m', 's', [['role' => 'user', 'text' => 'x']], self::TOOLS, fn() => []);
             $this->assertSame('Salı 09:00', $answer);
 
             $this->assertFails($this->provider($class, [$busy(), $busy(), $busy()]), "$label: servisin sunucuları şu anda aşırı yoğun");
-            $this->assertFails($this->provider($class, [$busy(), $busy(), $busy()]), '(Hata: HTTP 503, service_unavailable)');
+            $this->assertFails($this->provider($class, [$busy(), $busy(), $busy()]), '(Hata: HTTP 503');
         }
     }
 
     public function testTimeoutIsDistinguishedFromUnreachableService(): void
     {
         $timeout = new ConnectException('x', new Request('POST', 'https://example.com'), null, ['errno' => 28]);
-        $this->assertFails($this->provider(GeminiProvider::class, [$timeout]), 'saniye içinde cevap vermedi');
+        foreach (self::providers() as [$class]) {
+            $this->assertFails($this->provider($class, [$timeout]), 'saniye içinde cevap vermedi');
+            $this->assertCount(1, $this->sent, 'Zaman aşımında yeniden denenmemeli');
+        }
+    }
+
+    public function testRequestIsCutWhenQuestionTimeRunsOut(): void
+    {
+        // Bağlantıyı kabul edip hiç cevap vermeyen sunucu
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        $url = 'http://' . stream_socket_get_name($server, false);
+        $provider = new class (self::KEY, null, [], 2, $url) extends AiProvider {
+            public function __construct(string $key, ?Client $http, array $delays, int $limit, private string $url)
+            {
+                parent::__construct($key, $http, $delays, $limit);
+            }
+            public function models(): array
+            {
+                return [];
+            }
+            protected function initialInput(array $messages): array
+            {
+                return $messages;
+            }
+            protected function toolResults(array $results): array
+            {
+                return [];
+            }
+            protected function request(string $model, string $system, array $input, array $tools): AiTurn
+            {
+                try {
+                    $this->sendWithRetry(new Request('GET', $this->url));
+                } catch (ConnectException $e) {
+                    throw $this->connectionFailure($e);
+                }
+                return new AiTurn([], 'cevap', []);
+            }
+        };
+        $start = microtime(true);
+        $this->assertFails($provider, 'süre doldu');
+        $this->assertLessThan(4, microtime(true) - $start);
+        fclose($server);
     }
 
     public function testQuotaErrorsOfEachProvider(): void

@@ -481,6 +481,45 @@ class AssistantTest extends BaseTestCase
         $this->assertSame([2, ['Z1' => 2]], [$counts['toplam_kayit'], $counts['sayilar']]);
     }
 
+    public function testDepartmentHeadSeesDetailsOnlyOfLecturersVisibleOnSite(): void
+    {
+        $head = $this->user('department_head', 'Başkan');
+        $this->getDb()->exec("UPDATE departments SET chairperson_id = $head WHERE id = $this->dept");
+        $own = $this->user('lecturer', 'Yakın');
+        $other = $this->user('lecturer', 'Uzak');
+        $otherDept = $this->insert('departments', ['name' => "$this->tag Diğer", 'unit_id' => $this->unit, 'active' => 1]);
+        $this->getDb()->exec("UPDATE users SET department_id = $otherDept WHERE id = $other");
+        foreach ([$own, $other] as $id) {
+            $this->item('user', $id, 'final-exam', [], null, 1, 0, '08:00:00', '09:00:00', 'unavailable');
+        }
+        $this->actAs($head);
+
+        $this->assertStringContainsString('Yakın', $this->call('hoca_bilgisini_getir', ['lecturer_id' => $own])['hoca']);
+        foreach (['hoca_bilgisini_getir' => [], 'saat_tercihlerini_getir' => ['schedule_type' => 'final-exam']] as $tool => $input) {
+            $this->assertTrue($this->tools()->run($tool, $input + ['lecturer_id' => $other])['is_error'], $tool);
+        }
+        foreach (['hocalari_listele' => [], 'saat_tercihlerini_getir' => ['schedule_type' => 'final-exam']] as $tool => $input) {
+            $result = json_encode($this->call($tool, $input), JSON_UNESCAPED_UNICODE);
+            $this->assertStringContainsString('Yakın', $result, $tool);
+            $this->assertStringNotContainsString('Uzak', $result, $tool);
+        }
+
+        // Gözetmen ararken diğer bölümlerin hocaları da aday olmaya devam eder
+        $free = $this->call('bos_olanlari_bul', ['kind' => 'lecturer', 'schedule_type' => 'final-exam', 'day' => 'Salı', 'start' => '11:00', 'end' => '12:00']);
+        $this->assertStringContainsString('Uzak', json_encode($free, JSON_UNESCAPED_UNICODE));
+    }
+
+    public function testModelListIsRateLimited(): void
+    {
+        $this->actAs($this->user('submanager'));
+        unset($_SESSION['ai_model_requests']);
+        for ($i = 0; $i < AiSettingService::MAX_MODEL_REQUESTS_PER_MINUTE; $i++) {
+            $this->assertSame('success', $this->controller()->models($this->settingForm())['status']);
+        }
+        $this->assertStringContainsString('Bir dakika', $this->controller()->models($this->settingForm())['msg']);
+        unset($_SESSION['ai_model_requests']);
+    }
+
     public function testLecturerDetailsAreLimitedToManagedUnits(): void
     {
         $foreignUnit = $this->insert('units', ['name' => "$this->tag Başka", 'type' => 'myo', 'active' => 1]);
@@ -528,7 +567,7 @@ class AssistantTest extends BaseTestCase
         $this->actAs($this->user('submanager'));
 
         $result = $this->call('sinav_sorunlarini_bul', ['problem' => 'incomplete', 'exam_type' => 'final-exam', 'program_id' => $this->program]);
-        $this->assertSame(1, $result['unplaced_count']);
+        $this->assertSame([1, 'EKS101'], [$result['hic_yerlestirilmemis'], $result['eksik_dersler'][0]['kod']]);
         foreach (['daily_limit', 'class_overlap'] as $problem) {
             $this->call('sinav_sorunlarini_bul', ['problem' => $problem, 'exam_type' => 'final-exam']);
         }

@@ -316,9 +316,9 @@ class AvailabilityService extends BaseService
      * Belirtilen gün/hafta/zaman aralığında çakışan gözetmenler filtrelenir.
      *
      * @param AvailabilityFilterDTO|array $filters Validated filtreler
+     * @param int[]|null $unitIds Verilirse adaylar düzenlenen programın birimi yerine bu birimlerden seçilir
      * @return User[] Müsait gözetmenler
      * @throws Exception
-     * @param int[]|null $unitIds Verilirse adaylar düzenlenen programın birimi yerine bu birimlerden seçilir
      */
     public function availableObservers(AvailabilityFilterDTO|array $filters = [], ?array $unitIds = null): array
     {

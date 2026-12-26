@@ -2,6 +2,7 @@
 
 namespace App\Services\Assistant\Tools;
 
+use App\Core\Gate;
 use App\DTOs\AssistantQuestionDTO;
 use App\Enums\ExamType;
 use App\Enums\PermissionType;
@@ -110,6 +111,17 @@ abstract class AssistantToolSet
         $user = (new User())->find($lecturerId);
         if (!$user || array_intersect(array_map('intval', $user->getRelatedUnitIds($semester, $academicYear)), $this->managedUnitIds()) === []) {
             throw new ValidationException('Böyle bir hoca yok veya kullanıcının yönettiği birimlerde değil');
+        }
+
+        return $user;
+    }
+
+    /** Kişisel ayrıntılar (dersler, ders yükü, saat tercihleri) için: sitede profilini görebildiği hocalar */
+    protected function viewableLecturer(int $lecturerId, string $semester, string $academicYear): User
+    {
+        $user = $this->managedLecturer($lecturerId, $semester, $academicYear);
+        if (!Gate::check(PermissionType::VIEW->value, $user)) {
+            throw new ValidationException('Kullanıcının bu hocanın ayrıntılarını görme yetkisi yok');
         }
 
         return $user;

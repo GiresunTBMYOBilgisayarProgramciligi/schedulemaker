@@ -14,6 +14,9 @@ use App\Services\Schedule\SchedulePublishService;
  */
 class PlanningTools extends AssistantToolSet
 {
+    /** Hoca başına gösterilen en fazla değişiklik */
+    private const MAX_CHANGES = 10;
+
     public function tools(): array
     {
         return [
@@ -83,10 +86,30 @@ class PlanningTools extends AssistantToolSet
         $result = match ($this->option($input, 'problem', ['daily_limit', 'class_overlap', 'incomplete'])) {
             'daily_limit' => $analysis->dailyLimitViolations($type, $semester, $year, $programIds),
             'class_overlap' => $analysis->classOverlaps($type, $semester, $year, $programIds),
-            'incomplete' => $analysis->incompleteLessons($type, $semester, $year, $programIds),
+            'incomplete' => $this->incompleteExams($analysis->incompleteLessons($type, $semester, $year, $programIds)),
         };
 
         return ['donem' => "$year $semester", 'sinav' => $type->label(), 'not' => 'week_index 0 birinci haftadır'] + $result;
+    }
+
+    /** Yapay zekâya yalnızca gereken alanlar gider; liste üst sınırda kesilir */
+    private function incompleteExams(array $analysis): array
+    {
+        $rows = [];
+        foreach ($analysis['programs'] as $program) {
+            foreach ($program['lessons'] as $lesson) {
+                $rows[] = array_filter([
+                    'program' => $program['program'], 'yariyil' => $lesson['semester_no'], 'kod' => $lesson['code'], 'ad' => $lesson['name'],
+                    'gruplar' => implode(', ', $lesson['groups']), 'birlesik' => implode(', ', $lesson['combined']),
+                    'hoca' => implode(', ', $lesson['lecturers']), 'mevcut' => $lesson['size'],
+                    'yerlesmeyen_ogrenci' => $lesson['status'] === 'partial' ? $lesson['remaining'] : null,
+                ]);
+            }
+        }
+
+        return [
+            'ders_sayisi' => $analysis['lesson_count'], 'hic_yerlestirilmemis' => $analysis['unplaced_count'], 'kismen_yerlestirilmis' => $analysis['partial_count'],
+        ] + $this->limited($rows, 'eksik_dersler');
     }
 
     private function publishStatus(array $input): array
@@ -107,7 +130,7 @@ class PlanningTools extends AssistantToolSet
         // Yetki süzgeci serviste (notify_changes). E-posta adresi aktarılmaz.
         return $this->limited(array_map(fn(array $row) => [
             'hoca' => $row['name'], 'bolum' => $row['department_name'], 'degisiklik_sayisi' => $row['change_count'],
-            'degisiklikler' => array_map(fn(array $change) => ['tarih' => $change['created_at'], 'aciklama' => $change['detail']], array_slice($row['changes'], 0, 10)),
-        ], (new SchedulePublishService())->getPendingChangesGroupedByLecturer()), 'hocalar');
+            'degisiklikler' => array_map(fn(array $change) => ['tarih' => $change['created_at'], 'aciklama' => $change['detail']], array_slice($row['changes'], 0, self::MAX_CHANGES)),
+        ] + (count($row['changes']) > self::MAX_CHANGES ? ['uyari' => 'Yalnızca ilk ' . self::MAX_CHANGES . ' değişiklik gösteriliyor'] : []), (new SchedulePublishService())->getPendingChangesGroupedByLecturer()), 'hocalar');
     }
 }

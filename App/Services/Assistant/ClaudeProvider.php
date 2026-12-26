@@ -5,8 +5,10 @@ namespace App\Services\Assistant;
 use Anthropic\Client as AnthropicClient;
 use Anthropic\Core\Exceptions\APIException;
 use Anthropic\Core\Exceptions\APIStatusException;
-use Anthropic\Core\Exceptions\APITimeoutException;
+use Closure;
 use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * Claude (Anthropic) — resmi PHP kütüphanesi ve Messages API.
@@ -15,13 +17,24 @@ class ClaudeProvider extends AiProvider
 {
     private AnthropicClient $client;
 
-    public function __construct(#[\SensitiveParameter] string $apiKey, ?ClientInterface $http = null)
+    public function __construct(#[\SensitiveParameter] string $apiKey, mixed ...$options)
     {
-        parent::__construct($apiKey, $http);
+        parent::__construct($apiKey, ...$options);
+        // Yeniden denemeyi kütüphane değil ortak sınıf yapar: kütüphane zaman aşımında da dener ve kalan süreyi bilmez
+        $transporter = new class ($this->sendWithRetry(...)) implements ClientInterface {
+            public function __construct(private Closure $send)
+            {
+            }
+
+            public function sendRequest(RequestInterface $request): ResponseInterface
+            {
+                return ($this->send)($request);
+            }
+        };
         $this->client = new AnthropicClient(
             apiKey: $apiKey,
             baseUrl: 'https://api.anthropic.com',
-            requestOptions: ['maxRetries' => 2, 'transporter' => $this->http],
+            requestOptions: ['maxRetries' => 0, 'transporter' => $transporter],
             openTelemetry: false
         );
     }
@@ -112,7 +125,7 @@ class ClaudeProvider extends AiProvider
             $status = str_contains($e->getMessage(), 'credit balance') ? 402 : (int) $e->status;
             throw $this->failure($status, $e->getType());
         } catch (APIException $e) {
-            throw $this->connectionFailure($e instanceof APITimeoutException);
+            throw $this->connectionFailure($e);
         }
     }
 }

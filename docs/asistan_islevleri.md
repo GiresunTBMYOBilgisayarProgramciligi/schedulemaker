@@ -29,10 +29,13 @@ Yapay zekânın gördüğü açıklamalar koddadır (`App/Services/Assistant/Too
 
 | İşlev | Ne yapar? | Örnek soru |
 |---|---|---|
-| `hocalari_listele` | Hocalar, ders sayıları ve haftalık saatleri | "En çok derse giren hoca kim?" |
-| `hoca_bilgisini_getir` | Bir hocanın dersleri, ders yükü, gözetmenlikleri ve saat tercihleri | "Samet hocanın kaç saat dersi var?" |
+| `hocalari_listele` | Hocalar, ders sayıları ve haftalık saatleri ¹ | "En çok derse giren hoca kim?" |
+| `hoca_bilgisini_getir` | Bir hocanın dersleri, ders yükü, gözetmenlikleri ve saat tercihleri ¹ | "Samet hocanın kaç saat dersi var?" |
 | `gozetmenlik_sayilarini_getir` | Gözetmenlik görevlerinin dağılımı | "Finalde en az görevi olan hocalar?" |
-| `saat_tercihlerini_getir` | Tercih edilen ve uygun olmayan saatler | "Finalde kimler cuma günü uygun değil?" |
+| `saat_tercihlerini_getir` | Tercih edilen ve uygun olmayan saatler ¹ | "Finalde kimler cuma günü uygun değil?" |
+
+¹ Yalnızca kullanıcının sitede profilini görebildiği hocalar (`UserPolicy::view`); örneğin bölüm başkanı kendi bölümüyle ilişkili
+hocaları görür. Gözetmenlik sayıları ve boş hoca önerisi, Sınav Analizleri ve sınav düzenleme ekranlarındaki gibi birim genelindedir.
 
 ## Program hazırlığı (`PlanningTools`)
 

@@ -3,24 +3,13 @@
 namespace App\Services\Assistant;
 
 use GuzzleHttp\Psr7\Request;
-use GuzzleHttp\Exception\ConnectException;
 use Psr\Http\Client\ClientExceptionInterface;
-use Psr\Http\Client\ClientInterface;
 
 /**
  * Resmi PHP kütüphanesi olmayan servisler için JSON isteği gönderen ortak sınıf.
  */
 abstract class HttpAiProvider extends AiProvider
 {
-    /** Servis geçici olarak yoğunken tekrar denemeden önce beklenecek süreler (saniye) */
-    private const RETRY_DELAYS = [1, 3];
-
-    /** @param int[] $retryDelays */
-    public function __construct(#[\SensitiveParameter] string $apiKey, ?ClientInterface $http = null, private array $retryDelays = self::RETRY_DELAYS)
-    {
-        parent::__construct($apiKey, $http);
-    }
-
     /** @return array<string, string> Anahtarı taşıyan başlıklar (anahtar adrese yazılmaz) */
     abstract protected function headers(): array;
 
@@ -37,18 +26,10 @@ abstract class HttpAiProvider extends AiProvider
         );
 
         try {
-            $response = $this->http->sendRequest($request);
-            foreach ($this->retryDelays as $delay) {
-                if ($response->getStatusCode() < 500) {
-                    break;
-                }
-                sleep($delay);
-                $response = $this->http->sendRequest($request);
-            }
+            $response = $this->sendWithRetry($request);
             $decoded = json_decode((string) $response->getBody());
         } catch (ClientExceptionInterface | \RuntimeException $e) {
-            $timedOut = $e instanceof ConnectException && ($e->getHandlerContext()['errno'] ?? null) === 28; // CURLE_OPERATION_TIMEDOUT
-            throw $this->connectionFailure($timedOut);
+            throw $this->connectionFailure($e);
         }
 
         $status = $response->getStatusCode();

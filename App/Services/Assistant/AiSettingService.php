@@ -24,6 +24,9 @@ class AiSettingService extends BaseService
     /** Panel veya profildeki bilgilendirme metni değişirse artırılır; kullanıcı yeniden onaylar */
     private const CONSENT_VERSION = 'v1.0';
 
+    public const MAX_MODEL_REQUESTS_PER_MINUTE = 10;
+    private const SESSION_KEY = 'ai_model_requests';
+
     private UserAiSettingRepository $repository;
     private UserConsentRepository $consents;
 
@@ -59,6 +62,7 @@ class AiSettingService extends BaseService
      */
     public function models(User $user, AiSettingDTO $dto): array
     {
+        $this->limitModelRequests();
         $models = $this->provider($dto->provider, $this->resolveKey($user, $dto))->models();
         if ($models === []) {
             throw new AiAssistantException('Bu anahtarla kullanılabilecek uygun bir model bulunamadı.');
@@ -106,6 +110,16 @@ class AiSettingService extends BaseService
         }
 
         return [$this->provider($setting['provider'], $this->decryptKey($user, $setting['api_key_encrypted'])), $setting['model']];
+    }
+
+    /** Bu uç anahtar denemek için kullanılmasın diye oturum başına dakikalık sınır */
+    private function limitModelRequests(): void
+    {
+        $recent = array_filter($_SESSION[self::SESSION_KEY] ?? [], fn(int $time) => $time > time() - 60);
+        if (count($recent) >= self::MAX_MODEL_REQUESTS_PER_MINUTE) {
+            throw new AiAssistantException('Çok sık denediniz. Bir dakika bekleyip tekrar deneyin.');
+        }
+        $_SESSION[self::SESSION_KEY] = [...array_values($recent), time()];
     }
 
     private function resolveKey(User $user, AiSettingDTO $dto): string

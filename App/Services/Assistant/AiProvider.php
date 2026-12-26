@@ -5,7 +5,12 @@ namespace App\Services\Assistant;
 use App\Exceptions\AiAssistantException;
 use App\Core\Log;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\HandlerStack;
+use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * Yapay zekâ servislerinin ortak akışı: soruyu gönderir, servisin istediği sorguları çalıştırıp sonuçlarını geri verir ve
@@ -17,18 +22,29 @@ abstract class AiProvider
     public const MAX_ROUNDS = 8;
     /** Bir soruda çalıştırılabilecek toplam sorgu */
     public const MAX_TOOL_CALLS = 16;
-    /** Bir sorunun toplam süresi (saniye) */
+    /** Bir sorunun toplam süresi (saniye); her isteğin zaman aşımı kalan süreyle sınırlanır */
     public const TIME_LIMIT = 110;
     protected const REQUEST_TIMEOUT = 60;
     protected const MAX_OUTPUT_TOKENS = 16000;
+    /** Servis geçici olarak yoğunken tekrar denemeden önce beklenecek süreler (saniye) */
+    private const RETRY_DELAYS = [1, 3];
 
     protected ClientInterface $http;
+    private ?float $deadline = null;
     private array $usage = ['requests' => 0, 'input' => 0, 'cached' => 0, 'output' => 0];
 
-    public function __construct(#[\SensitiveParameter] protected string $apiKey, ?ClientInterface $http = null)
-    {
+    /** @param int[] $retryDelays */
+    public function __construct(
+        #[\SensitiveParameter] protected string $apiKey,
+        ?ClientInterface $http = null,
+        private array $retryDelays = self::RETRY_DELAYS,
+        private int $timeLimit = self::TIME_LIMIT
+    ) {
+        $stack = HandlerStack::create();
+        $stack->push(fn(callable $handler) => fn(RequestInterface $request, array $options) =>
+            $handler($request, ['timeout' => $this->requestTimeout()] + $options));
         $this->http = $http ?? new Client([
-            'timeout' => self::REQUEST_TIMEOUT,
+            'handler' => $stack,
             'connect_timeout' => 10,
             'http_errors' => false,
             'allow_redirects' => false, // anahtar başka bir adrese taşınmasın
@@ -73,13 +89,13 @@ abstract class AiProvider
     final public function answer(string $model, string $system, array $messages, array $tools, callable $runTool): string
     {
         $input = $this->initialInput($messages);
-        $deadline = microtime(true) + self::TIME_LIMIT;
+        $this->deadline = microtime(true) + $this->timeLimit;
         $toolCallCount = 0;
         $this->usage = ['requests' => 0, 'input' => 0, 'cached' => 0, 'output' => 0];
 
         for ($round = 0; $round < self::MAX_ROUNDS; $round++) {
-            if (microtime(true) > $deadline) {
-                throw new AiAssistantException('Cevap hazırlanırken süre doldu. Soruyu daraltarak tekrar deneyin.');
+            if ($this->remainingTime() <= 0) {
+                throw $this->timeLimitExceeded();
             }
 
             $turn = $this->request($model, $system, $input, $tools);
@@ -105,6 +121,43 @@ abstract class AiProvider
         }
 
         throw new AiAssistantException('Bu soru çok fazla sorgu gerektirdi. Tek bir gün, hoca veya program için sormayı deneyin.');
+    }
+
+    /**
+     * İsteği gönderir. Sunucu hatasında (5xx) kısa aralıklarla yeniden dener; zaman aşımında denemez, çünkü kullanıcı
+     * zaten uzun süre beklemiştir.
+     *
+     * @throws ClientExceptionInterface
+     */
+    protected function sendWithRetry(RequestInterface $request): ResponseInterface
+    {
+        $response = $this->http->sendRequest($request);
+        foreach ($this->retryDelays as $delay) {
+            if ($response->getStatusCode() < 500 || $this->remainingTime() <= $delay) {
+                break;
+            }
+            sleep($delay);
+            $request->getBody()->rewind();
+            $response = $this->http->sendRequest($request);
+        }
+
+        return $response;
+    }
+
+    private function remainingTime(): float
+    {
+        return $this->deadline === null ? (float) $this->timeLimit : $this->deadline - microtime(true);
+    }
+
+    /** Sıfır, Guzzle'da "sınırsız" demektir; bu yüzden en az bir saniyedir */
+    private function requestTimeout(): float
+    {
+        return max(1.0, min((float) self::REQUEST_TIMEOUT, $this->remainingTime()));
+    }
+
+    private function timeLimitExceeded(): AiAssistantException
+    {
+        return new AiAssistantException($this->label() . ': cevap hazırlanırken süre doldu. Soruyu daraltarak tekrar deneyin veya daha hızlı bir model seçin.');
     }
 
     /** Hata mesajlarında gösterilen servis adı */
@@ -145,9 +198,17 @@ abstract class AiProvider
         return new AiAssistantException($this->label() . ": $reason" . ($detail !== '' ? " (Hata: $detail)" : ''));
     }
 
-    protected function connectionFailure(bool $timedOut = false): AiAssistantException
+    protected function connectionFailure(?\Throwable $cause = null): AiAssistantException
     {
+        $timedOut = false;
+        for ($e = $cause; $e !== null; $e = $e->getPrevious()) {
+            $timedOut = $timedOut || ($e instanceof ConnectException && ($e->getHandlerContext()['errno'] ?? null) === 28); // CURLE_OPERATION_TIMEDOUT
+        }
         Log::channel('system')->warning('Yapay zekâ servisine bağlanılamadı', ['provider' => static::class, 'timed_out' => $timedOut]);
+
+        if ($timedOut && $this->remainingTime() <= 1) {
+            return $this->timeLimitExceeded();
+        }
 
         return new AiAssistantException($this->label() . ($timedOut
             ? ': servis ' . self::REQUEST_TIMEOUT . ' saniye içinde cevap vermedi. Tekrar deneyin veya daha hızlı bir model seçin.'

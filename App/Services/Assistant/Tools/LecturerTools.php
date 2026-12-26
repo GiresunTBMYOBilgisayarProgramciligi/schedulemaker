@@ -2,7 +2,9 @@
 
 namespace App\Services\Assistant\Tools;
 
+use App\Core\Gate;
 use App\Enums\ExamType;
+use App\Enums\PermissionType;
 use App\Helpers\TimeHelper;
 use App\Repositories\UserRepository;
 
@@ -19,7 +21,7 @@ class LecturerTools extends AssistantToolSet
         $department = ['department_id' => $this->idParam('Hocanın kadrosunun bulunduğu bölüm')];
 
         return [
-            'hocalari_listele' => $this->tool('Kullanıcının yönettiği birimlerdeki hocaları bölümü, ders sayısı ve haftalık ders saatiyle, en yüklüden başlayarak listeler. '
+            'hocalari_listele' => $this->tool('Kullanıcının ayrıntılarını görebildiği hocaları bölümü, ders sayısı ve haftalık ders saatiyle, en yüklüden başlayarak listeler. '
                 . '"Hangi hocanın ders yükü fazla", "şu bölümün hocaları kim" gibi sorular için.', $department + $this->termParams(), [], $this->lecturers(...)),
             'hoca_bilgisini_getir' => $this->tool('Tek bir hocanın bölümünü, dönemdeki derslerini, haftalık ders saatini, sınav türlerine göre gözetmenlik sayısını ve saat tercihlerini getirir.',
                 ['lecturer_id' => $this->idParam('Hoca')] + $this->termParams(), ['lecturer_id'], $this->lecturer(...)),
@@ -34,17 +36,17 @@ class LecturerTools extends AssistantToolSet
     {
         [$year, $semester] = $this->term($input);
 
-        return ['donem' => "$year $semester", 'not' => 'Birleştirilmiş dersler ders yükünde bir kez sayılır']
+        return ['donem' => "$year $semester", 'not' => 'Yalnızca kullanıcının ayrıntılarını görebildiği hocalar listelenir. Birleştirilmiş dersler ders yükünde bir kez sayılır']
             + $this->limited(array_map(
                 fn(array $row) => array_diff_key($row, ['id' => 0]),
-                $this->repository->lecturerLoads($this->managedUnitIds(), $semester, $year, $this->id($input, 'department_id'))
+                $this->viewableLoads($input, $semester, $year)
             ), 'hocalar');
     }
 
     private function lecturer(array $input): array
     {
         [$year, $semester] = $this->term($input);
-        $user = $this->managedLecturer($this->id($input, 'lecturer_id') ?? 0, $semester, $year);
+        $user = $this->viewableLecturer($this->id($input, 'lecturer_id') ?? 0, $semester, $year);
         $userId = (int) $user->id;
         $load = $this->repository->lecturerLoads(null, $semester, $year, null, $userId)[0] ?? [];
         $duties = (new UserRepository())->getExamDutyStats($semester, $year, userIds: [$userId])[0]['by_type'] ?? [];
@@ -85,10 +87,23 @@ class LecturerTools extends AssistantToolSet
         $type = $this->scheduleType($input);
         $lecturerId = $this->id($input, 'lecturer_id');
         $ids = $lecturerId !== null
-            ? [(int) $this->managedLecturer($lecturerId, $semester, $year)->id]
-            : array_column($this->repository->lecturerLoads($this->managedUnitIds(), $semester, $year, $this->id($input, 'department_id')), 'id');
+            ? [(int) $this->viewableLecturer($lecturerId, $semester, $year)->id]
+            : array_column($this->viewableLoads($input, $semester, $year), 'id');
 
-        return ['donem' => "$year $semester"] + $this->limited($this->preferenceRows($ids, $type, $semester, $year, true));
+        return ['donem' => "$year $semester", 'not' => 'Yalnızca kullanıcının ayrıntılarını görebildiği hocalar listelenir']
+            + $this->limited($this->preferenceRows($ids, $type, $semester, $year, true));
+    }
+
+    /** Yönetilen birimlerdeki hocalardan, sitede profilini görebildikleri (UserPolicy::view) */
+    private function viewableLoads(array $input, string $semester, string $year): array
+    {
+        $loads = $this->repository->lecturerLoads($this->managedUnitIds(), $semester, $year, $this->id($input, 'department_id'));
+        $visible = [];
+        foreach ((new UserRepository())->findByIds(array_column($loads, 'id')) as $user) {
+            $visible[(int) $user->id] = Gate::check(PermissionType::VIEW->value, $user);
+        }
+
+        return array_values(array_filter($loads, fn(array $row) => $visible[$row['id']] ?? false));
     }
 
     private function preferenceRows(array $ids, string $type, string $semester, string $year, bool $withName = false): array
