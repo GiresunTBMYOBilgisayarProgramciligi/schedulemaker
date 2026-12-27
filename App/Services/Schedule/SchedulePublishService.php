@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Notifications\AffiliationSchedulePublishedNotification;
 use App\Notifications\CrossUnitSchedulePublishedNotification;
 use App\Services\Notification\NotificationService;
+use App\Services\Notification\ProgramFollowService;
 use Exception;
 use function App\Helpers\getSettingValue;
 
@@ -98,6 +99,8 @@ class SchedulePublishService extends BaseService
             EventDispatcher::getInstance()->dispatch(new SchedulePublishedEvent($schedule->id));
             if ($schedule->owner_type === OwnerType::USER->value) {
                 $notifiedUsers = 1;
+            } elseif ($schedule->owner_type === OwnerType::PROGRAM->value) {
+                (new ProgramFollowService())->announcePublished($schedule);
             }
         }
 

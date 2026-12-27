@@ -18,6 +18,8 @@ $themeMode = (isset($_COOKIE['theme']) && $_COOKIE['theme'] === 'dark') ? 'dark'
     <title><?= e($fullTitle) ?></title>
 
     <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <link rel="manifest" href="/student.webmanifest">
+    <link rel="apple-touch-icon" href="/assets/images/app_icon_192.png">
     <?= $assetManager->renderCss() ?>
     <script>
         // AdminLTE 4 dark/light tema yönetimi:

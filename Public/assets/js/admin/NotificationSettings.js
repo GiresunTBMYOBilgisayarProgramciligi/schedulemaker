@@ -36,22 +36,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const status = form.querySelector('#push-status');
     const toggle = form.querySelector('#push-toggle');
 
-    const unavailableReason = () => {
-        if (!window.isSecureContext) return 'açılamıyor; site https ile açılmalı.';
-        if (!PushNotifications.isSupported()) {
-            // iPad kendini Mac olarak tanıtır
-            const isApplePhone = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-            return isApplePhone
-                ? 'açılamıyor; Safari\'de Paylaş > Ana Ekrana Ekle deyip siteyi ana ekrandaki simgeden açın.'
-                : 'bu tarayıcıda desteklenmiyor.';
-        }
-        if (!PushNotifications.bell()?.dataset.publicKey) return 'açılamıyor; sunucuda bildirim anahtarı oluşturulamadı. Sistem yöneticisine bildirin.';
-        if (Notification.permission === 'denied') return 'engelli; tarayıcının site ayarlarından bildirimlere izin verin.';
-        return null;
-    };
-
     const refresh = async () => {
-        const reason = unavailableReason();
+        const reason = PushNotifications.unavailableReason(PushNotifications.bell()?.dataset.publicKey);
         const enabled = !reason && await PushNotifications.isEnabled();
         status.textContent = reason ?? (enabled ? 'açık' : 'kapalı');
         toggle.classList.toggle('d-none', reason !== null);

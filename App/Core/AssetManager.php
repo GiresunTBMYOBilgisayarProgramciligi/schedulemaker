@@ -89,6 +89,9 @@ class AssetManager
                     'path' => '/assets/js/exportSchedule.js'
                 ],
                 [
+                    'path' => '/assets/js/programFollow.js'
+                ],
+                [
                     'path' => '/assets/js/getSchedule.js'
                 ],
                 [

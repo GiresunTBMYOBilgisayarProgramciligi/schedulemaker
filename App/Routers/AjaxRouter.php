@@ -1076,4 +1076,18 @@ class AjaxRouter extends Router
         $this->response = (new NotificationController())->unsubscribe($this->data);
         $this->sendResponse();
     }
+
+    #[PublicAction]
+    public function followProgramAction(): void
+    {
+        $this->response = (new NotificationController())->follow($this->data);
+        $this->sendResponse();
+    }
+
+    #[PublicAction]
+    public function unfollowProgramAction(): void
+    {
+        $this->response = (new NotificationController())->unfollow($this->data);
+        $this->sendResponse();
+    }
 }

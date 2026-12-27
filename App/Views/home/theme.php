@@ -63,6 +63,13 @@ include "theme/head.php";
                                 <p class="text-muted small mb-0">Program tablosunun sağ üst köşesindeki <strong>Takvime Kaydet</strong> (iCal/ICS) ile telefon takviminize aktarabilir veya <strong>Excel</strong> olarak indirebilirsiniz.</p>
                             </div>
                         </div>
+                        <div class="d-flex gap-3">
+                            <div class="text-danger fs-4"><i class="bi bi-bell"></i></div>
+                            <div>
+                                <h6 class="fw-bold mb-1">4. Değişikliklerden Haberdar Olun</h6>
+                                <p class="text-muted small mb-0">Sınıfınızın programını açıp <strong>Bildirim al</strong> düğmesine dokunun; program yayınlanınca veya değişince telefonunuza bildirim gelir. iPhone'da önce Safari'de <strong>Paylaş &gt; Ana Ekrana Ekle</strong> deyip siteyi ana ekrandaki simgeden açın.</p>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer border-top-0 pt-0">

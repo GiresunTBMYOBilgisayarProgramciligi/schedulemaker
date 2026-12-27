@@ -8,12 +8,14 @@ use App\Exceptions\ValidationException;
 use App\Middlewares\AuthMiddleware;
 use App\Models\User;
 use App\Services\Notification\NotificationService;
+use App\Services\Notification\ProgramFollowService;
 use App\Services\Notification\PushService;
 use App\Validators\NotificationPreferenceValidator;
+use App\Validators\ProgramFollowValidator;
 use App\Validators\PushSubscriptionValidator;
 
 /**
- * Bildirim uçları. Her kullanıcı yalnızca kendi bildirimlerine, tercihlerine ve cihazlarına erişir; istekten kullanıcı kimliği alınmaz.
+ * Bildirim uçları. Sınıf takibi (follow, unfollow) girişsiz açıktır; diğerlerinde her kullanıcı yalnızca kendi bildirimlerine, tercihlerine ve cihazlarına erişir; istekten kullanıcı kimliği alınmaz.
  */
 class NotificationController extends Controller
 {
@@ -78,6 +80,30 @@ class NotificationController extends Controller
         (new PushService())->unsubscribe($user, $requestData['endpoint']);
 
         return ['status' => 'success', 'msg' => 'Bu cihazda bildirimler kapatıldı.'];
+    }
+
+    /**
+     * Girişsiz: cihaz, sınıfın program bildirimlerini almaya başlar
+     */
+    public function follow(array $requestData): array
+    {
+        $subscription = is_array($requestData['subscription'] ?? null) ? $requestData['subscription'] : [];
+        (new ProgramFollowService())->follow((new PushSubscriptionValidator())->getDTO($subscription), (new ProgramFollowValidator())->getDTO($requestData));
+
+        return ['status' => 'success', 'msg' => 'Bu sınıfın program bildirimleri açıldı.'];
+    }
+
+    /**
+     * Girişsiz: cihazı yalnızca o tarayıcının bildiği bildirim adresi tanıtır
+     */
+    public function unfollow(array $requestData): array
+    {
+        if (!is_string($requestData['endpoint'] ?? null)) {
+            throw new ValidationException('Bildirimler kapatılamadı', ['endpoint' => 'Cihaz bilgisi eksik.']);
+        }
+        (new ProgramFollowService())->unfollow($requestData['endpoint'], (new ProgramFollowValidator())->getDTO($requestData));
+
+        return ['status' => 'success', 'msg' => 'Bu sınıfın program bildirimleri kapatıldı.'];
     }
 
     private function currentUser(): User

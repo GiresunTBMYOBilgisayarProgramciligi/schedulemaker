@@ -3,7 +3,7 @@
 ## [Yayınlanmadı]
 
 > **Yükseltme sırası (v0.3.8'den geçişte):**
-> 1. `update-database.sql` çalıştırılmalıdır (`notifications`, `notification_preferences`, `push_subscriptions`, `push_queue` tabloları). Yeni kod tablolar olmadan yönetim panelini açamaz.
+> 1. `update-database.sql` çalıştırılmalıdır (`notifications`, `notification_preferences`, `push_subscriptions`, `push_queue`, `push_follows`, `followed_schedule_states` tabloları). Yeni kod tablolar olmadan yönetim panelini açamaz.
 > 2. `composer install --no-dev --optimize-autoloader` çalıştırılmalıdır (yeni bağımlılık: `minishlink/web-push`).
 >
 > **Yapılandırma:**
@@ -16,6 +16,7 @@
 ### Added
 - **Bildirim sistemi:** E-postayla gönderilen bilgiler (program yayınlandı, programda değişiklik, program notuna yanıt, şifre sıfırlama isteği) menü çubuğundaki zilde ve Bildirimler sayfasında da görünür. Bildirimler 90 gün saklanır.
 - **Telefon ve tarayıcı bildirimleri:** Kullanıcı profil sayfasından bulunduğu cihazda açar; site kapalıyken de bildirim gelir. Ekranı kapalı telefona gecikmeden ulaşması için yüksek öncelikle gönderilir. Çıkış yapılınca o cihazda kapanır. iPhone'da site önce ana ekrana eklenmelidir.
+- **Öğrenci bildirimleri:** Giriş yapmamış öğrenci, ana sayfada sınıfının programındaki "Bildirim al" düğmesiyle o öğretim yılı için bildirim alır. Sınıfın ders veya sınav programı yayınlanınca hemen; yayındaki program değişince, son değişiklikten 30 dakika sonra (08.00–22.00 arası) değişen derslerin adıyla haber verilir. Yalnızca gözetmen değişirse ve geri alınan taşımalarda bildirim gitmez. Kişisel bilgi istenmez.
 - **Bildirim tercihleri:** Profil sayfasında her bildirim türü için e-posta, site içi ve telefon/tarayıcı ayrı ayrı açılıp kapatılır. Şifre sıfırlama e-postası kapatılamaz.
 - **Profil sayfası:** Bildirim Tercihleri ve Program Asistanı kartları kapalı gelir, başlıktaki düğmeyle açılır.
 - **Program notu bildirimi:** Ders veya sınav programı notu eklendiğinde ya da metni değiştiğinde, notu görebilen herkese bildirilir; notu yazana gönderilmez.
@@ -24,6 +25,7 @@
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
 
 ### Fixed
+- Ana sayfaya sınıf (`semester_no`) içeren bağlantıyla gelindiğinde seçili sınıf yerine tüm sınıflar açılıyordu.
 - Ders atama sayfasında etkin olmayan bir dönem seçiliyken kaydetmek, 3. yarıyıl derslerini 4. yarıyıla taşıyordu; bu dersler Güz programının uygun ders listesinden kayboluyor, eklenen sınavları program sayfasında görünmüyordu.
 - Silinen sınavlar günlüğe ve hocalara giden değişiklik listesine "dersi … silindi" diye yazılıyordu; artık "sınavı … silindi" yazılır.
 - Not görme yetkisi denetimi, sorulan kullanıcı yerine kısmen oturumdaki kullanıcının yetkisine bakıyordu.

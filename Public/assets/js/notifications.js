@@ -44,11 +44,24 @@ const PushNotifications = (() => {
         return bytes.length === key.length && bytes.every((byte, i) => byte === key[i]);
     };
 
-    /**
-     * Aboneliği (yoksa oluşturup) sunucuya kaydeder. Bildirim izni önceden alınmış olmalıdır.
-     */
-    const subscribe = async () => {
-        const key = keyBytes(bell().dataset.publicKey);
+    /** Bildirimlerin bu cihazda neden açılamadığı; açılabiliyorsa null */
+    const unavailableReason = (publicKey) => {
+        if (!window.isSecureContext) return 'açılamıyor; site https ile açılmalı.';
+        if (!isSupported()) {
+            // iPad kendini Mac olarak tanıtır
+            const isApplePhone = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+            return isApplePhone
+                ? 'açılamıyor; Safari\'de Paylaş > Ana Ekrana Ekle deyip siteyi ana ekrandaki simgeden açın.'
+                : 'bu tarayıcıda desteklenmiyor.';
+        }
+        if (!publicKey) return 'açılamıyor; sunucuda bildirim anahtarı oluşturulamadı. Sistem yöneticisine bildirin.';
+        if (Notification.permission === 'denied') return 'engelli; tarayıcının site ayarlarından bildirimlere izin verin.';
+        return null;
+    };
+
+    /** Tarayıcının bu anahtarla aboneliği; yoksa veya anahtar değiştiyse oluşturur. Bildirim izni önceden alınmış olmalıdır. */
+    const browserSubscription = async (publicKey) => {
+        const key = keyBytes(publicKey);
         await navigator.serviceWorker.register('/sw.js');
         const registration = await navigator.serviceWorker.ready;
         let sub = await registration.pushManager.getSubscription();
@@ -56,7 +69,14 @@ const PushNotifications = (() => {
             await sub.unsubscribe();
             sub = null;
         }
-        sub ??= await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+        return sub ?? registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+    };
+
+    /**
+     * Aboneliği (yoksa oluşturup) sunucuya kaydeder. Bildirim izni önceden alınmış olmalıdır.
+     */
+    const subscribe = async () => {
+        const sub = await browserSubscription(bell().dataset.publicKey);
         const result = await post('/ajax/savepushsubscription', sub.toJSON());
         if (result.status === 'success') {
             localStorage.setItem(USER_KEY, bell().dataset.userId);
@@ -97,7 +117,7 @@ const PushNotifications = (() => {
         }
     };
 
-    return {post, bell, isSupported, isEnabled, subscribe, disable, sync, isActive: () => localStorage.getItem(USER_KEY) !== null};
+    return {post, bell, subscription, browserSubscription, unavailableReason, isEnabled, subscribe, disable, sync, isActive: () => localStorage.getItem(USER_KEY) !== null};
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

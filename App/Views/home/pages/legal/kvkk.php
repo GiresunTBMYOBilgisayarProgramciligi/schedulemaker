@@ -76,6 +76,8 @@
                         <strong>Telefon ve tarayıcı bildirimleri:</strong> Bildirimleri bir cihazda açarsanız, tarayıcınızın o cihaz için ürettiği bildirim adresi ve şifreleme anahtarları
                         sistemimizde saklanır. Bildirimler, tarayıcı üreticisinin (Google, Apple, Mozilla veya Microsoft) yurt dışındaki bildirim servisi üzerinden, içeriği yalnızca
                         cihazınızın çözebileceği şekilde şifrelenerek iletilir. Bildirimleri profil sayfanızdan istediğiniz zaman kapatabilirsiniz; kapattığınızda cihaz bilgisi silinir.
+                        Giriş yapmadan bir sınıfın bildirimlerini açan ziyaretçilerin adı veya kimliği istenmez; yalnızca cihazın bildirim adresi ve takip edilen program ile sınıf saklanır.
+                        Bu kayıt, programın üzerindeki düğmeyle takip kapatıldığında veya en geç 400 gün sonra silinir.
                     </p>
                     <p>
                         <strong>Program asistanı:</strong> Program düzenleme yetkisi olan personel, isterse kendi hesabıyla bir yapay zekâ servisini (Anthropic Claude,

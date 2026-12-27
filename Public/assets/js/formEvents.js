@@ -550,6 +550,15 @@ document.addEventListener("DOMContentLoaded", function () {
                             } else {
                                 programSelect.value = selectedProgramId;
                             }
+                            // Sınıf listesi program seçilince dolar; adresteki sınıf ancak bundan sonra seçilebilir
+                            const semesterNo = new URLSearchParams(location.search).get('semester_no');
+                            const semesterNoSelect = document.getElementById('semester_no');
+                            if (semesterNo && semesterNoSelect) {
+                                programSelect.dispatchEvent(new Event("change", { bubbles: true }));
+                                if ([...semesterNoSelect.options].some(option => option.value === semesterNo)) {
+                                    semesterNoSelect.value = semesterNo;
+                                }
+                            }
                             const programScheduleBtn = document.getElementById('departmentAndProgramScheduleButton');
                             if (programScheduleBtn) {
                                 programScheduleBtn.click();

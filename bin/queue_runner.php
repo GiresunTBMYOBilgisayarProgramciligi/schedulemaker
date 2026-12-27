@@ -20,6 +20,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 use Dotenv\Dotenv;
 use App\Services\MailQueueService;
 use App\Services\Notification\NotificationService;
+use App\Services\Notification\ProgramFollowService;
 use App\Services\Notification\PushService;
 use App\Core\Log;
 
@@ -68,6 +69,15 @@ try {
         'exception' => $e
     ]);
     echo "[" . date('Y-m-d H:i:s') . "] HATA: {$errorMessage}\n";
+}
+
+// Yayındaki programlarda biten değişiklikler öğrenci bildirimlerine eklenir; hata aşağıdaki gönderimi engellemez
+try {
+    (new ProgramFollowService())->announceChanges();
+} catch (\Throwable $e) {
+    $exitCode = 1;
+    Log::channel('notification')->error("Öğrenci bildirimi hatası: " . $e->getMessage(), ['exception' => $e]);
+    echo "[" . date('Y-m-d H:i:s') . "] HATA: Öğrenci bildirimleri: {$e->getMessage()}\n";
 }
 
 // Telefon/tarayıcı bildirimleri; e-posta kuyruğundaki hata bunları engellemez

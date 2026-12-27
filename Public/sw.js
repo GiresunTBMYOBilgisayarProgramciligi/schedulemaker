@@ -17,6 +17,8 @@ self.addEventListener('push', (event) => {
             body: data.body || '',
             icon: '/assets/images/app_icon_192.png',
             tag: data.tag || undefined,
+            // Öğrenci bildiriminde yenisi eskisinin yerine geçer ama yine ses çıkarır
+            renotify: Boolean(data.tag && data.renotify),
             data: {url: data.url || '/admin/notifications'},
         });
         const windows = await self.clients.matchAll({type: 'window'});
