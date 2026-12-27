@@ -9,6 +9,13 @@ document.addEventListener('DOMContentLoaded', () => {
         tab.scrollIntoView();
     }
 
+    // Ayar kartları kapalı gelir; doğrudan bağlantıyla (#notification-settings, #ai-settings) gelindiğinde açılır
+    const card = ['#notification-settings', '#ai-settings'].includes(location.hash) && document.querySelector(`${location.hash} .collapsed-card`);
+    if (card) {
+        card.classList.remove('collapsed-card');
+        card.scrollIntoView();
+    }
+
     const form = document.getElementById('notification-settings-form');
     if (!form) return;
     const notify = (title, text, type) => new Toast().prepareToast(title, text, type);

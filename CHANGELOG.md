@@ -15,6 +15,7 @@
 - **Bildirim sistemi:** E-postayla gönderilen bilgiler (program yayınlandı, programda değişiklik, program notuna yanıt, şifre sıfırlama isteği) menü çubuğundaki zilde ve Bildirimler sayfasında da görünür. Bildirimler 90 gün saklanır.
 - **Telefon ve tarayıcı bildirimleri:** Kullanıcı profil sayfasından bulunduğu cihazda açar; site kapalıyken de bildirim gelir. Çıkış yapılınca o cihazda kapanır. iPhone'da site önce ana ekrana eklenmelidir.
 - **Bildirim tercihleri:** Profil sayfasında her bildirim türü için e-posta, site içi ve telefon/tarayıcı ayrı ayrı açılıp kapatılır. Şifre sıfırlama e-postası kapatılamaz.
+- **Profil sayfası:** Bildirim Tercihleri ve Program Asistanı kartları kapalı gelir, başlıktaki düğmeyle açılır.
 - **Program notu bildirimi:** Ders veya sınav programı notu eklendiğinde ya da metni değiştiğinde, notu görebilen herkese bildirilir; notu yazana gönderilmez.
 
 ### Changed
