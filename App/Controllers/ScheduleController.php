@@ -491,7 +491,7 @@ class ScheduleController extends Controller
         }
 
         foreach ($dtos as $dto) {
-            ScheduleLogHelper::logAndRecordChange('delete', 'silindi', $dto, null, false);
+            ScheduleLogHelper::logAndRecordChange('delete', 'silindi', $dto, null, $isExam);
         }
         
         return [

@@ -22,6 +22,7 @@
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
 
 ### Fixed
+- Silinen sınavlar günlüğe ve hocalara giden değişiklik listesine "dersi … silindi" diye yazılıyordu; artık "sınavı … silindi" yazılır.
 - Not görme yetkisi denetimi, sorulan kullanıcı yerine kısmen oturumdaki kullanıcının yetkisine bakıyordu.
 - Program notunu, hocanın yalnızca başka dönemlerde ders verdiği bölümlerin başkanları da görebiliyordu. Artık notun dönemine bakılır: hocanın kendi bölümünün ve o dönem ders verdiği bölümlerin başkanları, birimin müdür ve müdür yardımcıları ile orada özel yetkisi olanlar görür ve bildirim alır.
 

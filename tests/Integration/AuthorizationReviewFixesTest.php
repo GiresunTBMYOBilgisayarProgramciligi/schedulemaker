@@ -80,10 +80,10 @@ class AuthorizationReviewFixesTest extends BaseTestCase
         return $id;
     }
 
-    private function makeSchedule(string $ownerType, int $ownerId): int
+    private function makeSchedule(string $ownerType, int $ownerId, string $type = 'lesson'): int
     {
         return $this->insert('schedules', [
-            'type' => 'lesson', 'owner_type' => $ownerType, 'owner_id' => $ownerId, 'semester_no' => 1,
+            'type' => $type, 'owner_type' => $ownerType, 'owner_id' => $ownerId, 'semester_no' => 1,
             'semester' => self::SEMESTER, 'academic_year' => self::YEAR, 'is_published' => 0,
         ]);
     }
@@ -444,6 +444,31 @@ class AuthorizationReviewFixesTest extends BaseTestCase
         $res = (new ScheduleController())->deleteScheduleItems(['items' => $this->itemPayload($schedule, $lesson, $item)]);
         $this->assertSame('success', $res['status']);
         $this->assertNull((new ScheduleItem())->find($item));
+    }
+
+    public function testDeletedExamIsLoggedAsExam(): void
+    {
+        $handler = new \Monolog\Handler\TestHandler(\Monolog\Level::Debug, false);
+        $logger = \App\Core\Log::channel('schedule');
+        $logger->pushHandler($handler);
+        try {
+            foreach (['final-exam' => 'sınavı', 'lesson' => 'dersi'] as $type => $word) {
+                $handler->clear();
+                $lesson = $this->makeLesson();
+                $schedule = $this->makeSchedule('program', $this->own['prog'], $type);
+                $item = $this->makeItem($schedule, $lesson);
+                $this->actAs($this->makeUser('submanager'));
+
+                (new ScheduleController())->deleteScheduleItems(['items' => $this->itemPayload($schedule, $lesson, $item)]);
+
+                $records = array_values(array_filter($handler->getRecords(), fn($r) => ($r->context['action_type'] ?? null) === 'delete'));
+                $this->assertCount(1, $records);
+                $this->assertSame($type !== 'lesson', $records[0]->context['is_exam']);
+                $this->assertStringContainsString($word, $records[0]->message);
+            }
+        } finally {
+            $logger->popHandler();
+        }
     }
 
     public function testLecturerManagesOnlyOwnLessonsInOwnSchedule(): void
