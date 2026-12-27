@@ -9,7 +9,7 @@ Her bildirim, kullanıcının tercihine göre üç yolla ulaşır: **e-posta**, 
 | `schedule_published` | Hoca programı yayınlandı | Hoca |
 | `schedule_published` | Birim/bölüm/program programı yayınlandı | Kadrodaki hocalar ve orada ders veren diğer hocalar |
 | `schedule_changed` | Yayınlanmış programdaki değişiklikler bildirildi | İlgili hoca |
-| `note_added` | Program notu eklendi veya metni değişti | Notu görebilen herkes (`ScheduleNotePolicy::canManageLecturerNotes`), hoca adına yazıldıysa hoca; yazan hariç |
+| `note_added` | Program notu eklendi veya metni değişti | Notu görebilen herkes: hocanın kendi bölümünün ve **notun döneminde** ders verdiği bölümlerin başkanları, birimin müdür ve müdür yardımcıları, orada özel yetkisi olanlar (`ScheduleNotePolicy::manageNote`), hoca adına yazıldıysa hoca; yazan hariç |
 | `note_answered` | Not yanıtlandı veya silindi | Notun sahibi hoca |
 | `account_security` | Şifre sıfırlama istendi | Hesap sahibi (e-posta kapatılamaz; bağlantı yalnızca e-postadadır) |
 

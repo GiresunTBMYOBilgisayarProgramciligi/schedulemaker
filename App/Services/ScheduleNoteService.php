@@ -57,15 +57,11 @@ class ScheduleNoteService extends BaseService
 
     /**
      * Bir yöneticinin başka bir akademisyenin notlarını incelemesi (okundu olarak da işaretler).
-     * Yetki kontrolü çağıran tarafta yapılır.
+     * Yalnızca düzenleyicinin, dönemine göre görmeye yetkili olduğu notlar döner.
      */
     public function getNotesForUserByEditor(int $userId, User $editor): array
     {
-        $notes = $this->repository->getNotesByUser($userId);
-        if (!empty($notes)) {
-            $this->repository->markMultipleAsRead(array_column($notes, 'id'), $editor->id);
-        }
-        return $notes;
+        return $this->finalizeEditorNotes($this->repository->getNotesByUser($userId), $editor, true);
     }
 
     /**
@@ -104,7 +100,7 @@ class ScheduleNoteService extends BaseService
     private function finalizeEditorNotes(array $notes, User $editor, bool $markAsRead): array
     {
         $policy = new ScheduleNotePolicy();
-        $notes = array_values(array_filter($notes, fn(ScheduleNote $n) => $policy->canManageLecturerNotes($editor, (int)$n->user_id)));
+        $notes = array_values(array_filter($notes, fn(ScheduleNote $n) => $policy->manageNote($editor, $n)));
 
         if ($markAsRead && !empty($notes)) {
             $this->repository->markMultipleAsRead(array_column($notes, 'id'), $editor->id);

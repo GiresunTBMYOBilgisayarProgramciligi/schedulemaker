@@ -90,23 +90,39 @@ class ScheduleNoteRepository extends BaseRepository
     }
 
     /**
-     * Hocanın bulunduğu program ID'lerini döndürür (kadro, affiliation ve ders atamaları).
+     * Hocanın kadrosunun bulunduğu yer ve verilen dönemde ders verdiği yerler.
      *
-     * @return int[]
+     * @param string|null $semester Dönem verilmezse tüm dönemlerin dersleri
+     * @return array<int, array{unit_id: ?int, department_id: ?int, program_id: ?int, chairperson_id: ?int}>
      */
-    public function getLecturerProgramIds(int $lecturerId): array
+    public function getLecturerWorkplaces(int $lecturerId, ?string $semester = null, ?string $academicYear = null): array
     {
+        $params = ['home_id' => $lecturerId, 'lecturer_id' => $lecturerId];
+        $period = '';
+        if ($semester !== null && $academicYear !== null) {
+            $period = 'AND la.semester = :semester AND la.academic_year = :academic_year';
+            $params += ['semester' => $semester, 'academic_year' => $academicYear];
+        }
         $stmt = $this->db->prepare("
-            SELECT program_id FROM users WHERE id = :uid AND program_id IS NOT NULL
+            SELECT COALESCE(d.unit_id, u.unit_id) AS unit_id, d.id AS department_id, u.program_id, d.chairperson_id
+              FROM users u
+              LEFT JOIN programs p ON p.id = u.program_id
+              LEFT JOIN departments d ON d.id = COALESCE(u.department_id, p.department_id)
+             WHERE u.id = :home_id
             UNION
-            SELECT program_id FROM user_affiliations WHERE user_id = :uid2 AND program_id IS NOT NULL
-            UNION
-            SELECT l.program_id FROM lesson_assignments la
-            JOIN lessons l ON l.id = la.lesson_id
-            WHERE la.lecturer_id = :uid3 AND l.program_id IS NOT NULL
+            SELECT d.unit_id, d.id, l.program_id, d.chairperson_id
+              FROM lesson_assignments la
+              JOIN lessons l ON l.id = la.lesson_id
+              LEFT JOIN programs p ON p.id = l.program_id
+              JOIN departments d ON d.id = COALESCE(l.department_id, p.department_id)
+             WHERE la.lecturer_id = :lecturer_id $period
         ");
-        $stmt->execute(['uid' => $lecturerId, 'uid2' => $lecturerId, 'uid3' => $lecturerId]);
-        return array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN));
+        $stmt->execute($params);
+
+        return array_map(
+            fn(array $row) => array_map(fn($id) => $id === null ? null : (int)$id, $row),
+            $stmt->fetchAll(\PDO::FETCH_ASSOC)
+        );
     }
 
     /**

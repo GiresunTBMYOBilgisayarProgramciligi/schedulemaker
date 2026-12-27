@@ -45,7 +45,7 @@ class NotifyScheduleNoteSavedListener
         $policy = new ScheduleNotePolicy();
         $recipients = [$event->lecturer->id => $event->lecturer];
         foreach ((new ScheduleNoteRepository())->getNoteManagerCandidates() as $candidate) {
-            if ($policy->canManageLecturerNotes($candidate, $event->lecturer->id)) {
+            if ($policy->manageNote($candidate, $event->note)) {
                 $recipients[$candidate->id] = $candidate;
             }
         }

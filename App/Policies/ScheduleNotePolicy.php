@@ -7,8 +7,6 @@ use App\Models\ScheduleNote;
 use App\DTOs\ScheduleNoteDTO;
 use App\Enums\UserRole;
 use App\Enums\PermissionType;
-use App\Models\Schedule;
-use App\Enums\OwnerType;
 use App\Repositories\DepartmentRepository;
 use App\Repositories\ScheduleNoteRepository;
 
@@ -23,7 +21,7 @@ class ScheduleNotePolicy extends BasePolicy
             if ((int)$user->id === (int)$dto->userId) {
                 return true;
             }
-            return $this->canManageLecturerNotes($user, (int)$dto->userId);
+            return $this->canManageLecturerNotes($user, (int)$dto->userId, $dto->semester, $dto->academicYear);
         }
         return true;
     }
@@ -33,10 +31,13 @@ class ScheduleNotePolicy extends BasePolicy
      */
     public function view(User $user, mixed $model = null, mixed $dto = null): bool
     {
-        $targetUserId = null;
         if ($model instanceof ScheduleNote) {
-            $targetUserId = $model->user_id;
-        } elseif (is_numeric($dto)) {
+            return $this->manageNote($user, $model);
+        }
+
+        // Yalnızca hoca verildiğinde: herhangi bir dönemdeki notlarını görebilen; notlar listelenirken dönemine göre süzülür
+        $targetUserId = null;
+        if (is_numeric($dto)) {
             $targetUserId = (int)$dto;
         } elseif (is_numeric($model)) {
             $targetUserId = (int)$model;
@@ -62,7 +63,7 @@ class ScheduleNotePolicy extends BasePolicy
             return true;
         }
 
-        return $this->canManageLecturerNotes($user, (int)$note->user_id);
+        return $this->canManageLecturerNotes($user, (int)$note->user_id, $note->semester, $note->academic_year);
     }
 
     /**
@@ -70,19 +71,22 @@ class ScheduleNotePolicy extends BasePolicy
      */
     public function manageNote(User $user, ScheduleNote $note): bool
     {
-        return $this->canManageLecturerNotes($user, (int)$note->user_id);
+        return $this->canManageLecturerNotes($user, (int)$note->user_id, $note->semester, $note->academic_year);
     }
 
     /**
-     * Kullanıcı, hocanın notlarını düzenleyici olarak yönetebilir mi?
+     * Kullanıcı, hocanın verilen dönemdeki notlarını düzenleyici olarak görebilir ve yönetebilir mi?
      *
-     * Kural: Hocanın kendi programını (kullanıcı programı) veya bulunduğu programlardan
-     * (kadro, affiliation, ders ataması) herhangi birini düzenleme yetkisi olan herkes notları yönetebilir.
+     * Hocanın kadrosunun bulunduğu veya o dönem ders verdiği yerlerden herhangi biri için şunlardan biri olmalıdır:
+     * birimin müdürü/müdür yardımcısı, bölümün başkanı veya orada program düzenleme özel yetkisi olan kullanıcı.
+     * Hocanın yalnızca başka dönemlerde ders verdiği bölümler notu göremez.
+     *
+     * @param string|null $semester Dönem verilmezse hocanın herhangi bir dönemdeki yerleri yeterlidir
      */
-    public function canManageLecturerNotes(User $user, int $lecturerId): bool
+    public function canManageLecturerNotes(User $user, int $lecturerId, ?string $semester = null, ?string $academicYear = null): bool
     {
         static $cache = [];
-        $key = $user->id . ':' . $user->role . ':' . $lecturerId;
+        $key = implode(':', [$user->id, $user->role, $lecturerId, $semester, $academicYear]);
         if (isset($cache[$key])) {
             return $cache[$key];
         }
@@ -94,20 +98,19 @@ class ScheduleNotePolicy extends BasePolicy
             return $cache[$key] = false;
         }
 
-        // Gate oturumdaki kullanıcıya bakar; burada başka kullanıcılar da sorulur (ör. not bildiriminin alıcıları)
-        $schedulePolicy = new SchedulePolicy();
-        $userSchedule = new Schedule();
-        $userSchedule->owner_type = OwnerType::USER->value;
-        $userSchedule->owner_id = $lecturerId;
-        if ($schedulePolicy->update($user, $userSchedule)) {
+        $isUnitManager = $this->hasRole($user, UserRole::SubManager);
+        if ($isUnitManager && $user->unit_id === null) {
             return $cache[$key] = true;
         }
 
-        foreach ((new ScheduleNoteRepository())->getLecturerProgramIds($lecturerId) as $programId) {
-            $programSchedule = new Schedule();
-            $programSchedule->owner_type = OwnerType::PROGRAM->value;
-            $programSchedule->owner_id = $programId;
-            if ($schedulePolicy->update($user, $programSchedule)) {
+        foreach ((new ScheduleNoteRepository())->getLecturerWorkplaces($lecturerId, $semester, $academicYear) as $place) {
+            $chairpersonId = $place['chairperson_id'];
+            unset($place['chairperson_id']);
+
+            if (($isUnitManager && $place['unit_id'] === (int)$user->unit_id)
+                || ($chairpersonId !== null && $chairpersonId === (int)$user->id)
+                // Yeri belli olmayan kayıtta özel yetki aranmaz: hedefsiz sorgu herhangi bir yetkiyi yeterli sayar
+                || (array_filter($place) && $this->hasCascadePermission($user, PermissionType::MANAGE_SCHEDULE->value, null, $place))) {
                 return $cache[$key] = true;
             }
         }

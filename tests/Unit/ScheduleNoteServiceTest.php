@@ -223,6 +223,7 @@ class ScheduleNoteServiceTest extends BaseTestCase
 
         $editor = new User();
         $editor->id = $this->editorId;
+        $editor->role = 'admin';
 
         $notes = $this->service->getNotesForUserByEditor($this->userId, $editor);
         $this->assertCount(2, $notes);

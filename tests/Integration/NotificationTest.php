@@ -18,6 +18,7 @@ use App\Core\EventDispatcher;
 use App\Exceptions\ValidationException;
 use App\Models\ScheduleNote;
 use App\Models\User;
+use App\Policies\ScheduleNotePolicy;
 use App\Notifications\Notification;
 use App\Services\Notification\NotificationService;
 use App\Services\Notification\PushService;
@@ -134,6 +135,48 @@ class NotificationTest extends BaseTestCase
         // Profili göremeyen yetkili, notu gördüğü düzenleme sayfasına gider
         $this->assertSame("/admin/editschedule?lecturer_id={$lecturer->id}", $this->notifications($permitted)[0]['url']);
         $this->assertStringNotContainsString('Salı olmasın', $this->notifications($submanager)[0]['body']);
+    }
+
+    /**
+     * Hoca bir bölümde yalnızca Güz'de ders veriyorsa Bahar notunu o bölümün başkanı görmez ve bildirim almaz.
+     */
+    public function testNoteIsVisibleOnlyToDepartmentsTaughtInThatPeriod(): void
+    {
+        $lecturer = $this->lecturer();
+        $homeChair = $this->user('department_head', ['unit_id' => $this->unitId]);
+        $this->getDb()->exec("UPDATE departments SET chairperson_id = {$homeChair->id} WHERE id = {$this->departmentId}");
+        $manager = $this->user('manager', ['unit_id' => $this->unitId]);
+
+        // Aynı birimde başka bir bölüm; hoca orada yalnızca Güz döneminde ders veriyor
+        $chair = $this->user('department_head', ['unit_id' => $this->unitId]);
+        $permitted = $this->user('lecturer');
+        $departmentId = $this->insert('departments', ['name' => 'Güz Bölümü ' . uniqid(), 'unit_id' => $this->unitId, 'chairperson_id' => $chair->id]);
+        $programId = $this->insert('programs', ['name' => 'Güz Programı ' . uniqid(), 'department_id' => $departmentId]);
+        $this->insert('settings', ['`key`' => "user_{$permitted->id}", 'value' => json_encode(['departments' => [$departmentId => ['manage_schedule']]]), 'type' => 'json', '`group`' => 'permissions']);
+        $lessonId = $this->insert('lessons', ['name' => 'Güz Dersi', 'code' => 'GUZ' . random_int(100000, 999999), 'department_id' => $departmentId, 'program_id' => $programId, 'semester_no' => 1, 'hours' => 2, 'size' => 10]);
+        $this->insert('lesson_assignments', ['lesson_id' => $lessonId, 'lecturer_id' => $lecturer->id, 'semester' => 'Güz', 'academic_year' => '2026 - 2027']);
+
+        $service = new ScheduleNoteService();
+        $spring = $service->saveNote(new ScheduleNoteDTO($lecturer->id, '2026 - 2027', 'Bahar', 'lesson', 'Bahar notu'), $lecturer);
+        foreach ([$homeChair, $manager] as $recipient) {
+            $this->assertCount(1, $this->notifications($recipient));
+        }
+        foreach ([$chair, $permitted] as $other) {
+            $this->assertCount(0, $this->notifications($other));
+            $this->assertFalse(Mailer::hasSent('Yeni Program Notu', $other->mail));
+        }
+
+        $autumn = $service->saveNote(new ScheduleNoteDTO($lecturer->id, '2026 - 2027', 'Güz', 'lesson', 'Güz notu'), $lecturer);
+        $policy = new ScheduleNotePolicy();
+        foreach ([$chair, $permitted] as $editor) {
+            $this->assertCount(1, $this->notifications($editor));
+            $this->assertTrue($policy->view($editor, $autumn));
+            $this->assertFalse($policy->view($editor, $spring));
+            $this->assertFalse($policy->delete($editor, $spring));
+        }
+        // Profilde de yalnızca yetkili olduğu dönemin notu görünür; diğeri okundu işaretlenmez
+        $this->assertSame([$autumn->id], array_column($service->getNotesForUserByEditor($lecturer->id, $chair), 'id'));
+        $this->assertSame('pending', $this->getDb()->query("SELECT status FROM schedule_notes WHERE id = {$spring->id}")->fetchColumn());
     }
 
     public function testAuthorizationOfOthersDoesNotDependOnTheSessionUser(): void
