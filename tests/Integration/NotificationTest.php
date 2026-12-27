@@ -41,11 +41,19 @@ class NotificationTest extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Yerelde cron da aynı kuyruğu işler; test boyunca beklesin
+        $this->assertSame(1, (int)$this->getDb()->query("SELECT GET_LOCK('schedulemaker_push_queue', 20)")->fetchColumn());
         // Yerel kuyrukta bekleyen gerçek kayıtlar testi etkilemesin (test sonunda geri alınır)
         $this->getDb()->exec('DELETE FROM push_queue');
         $this->unitId = $this->insert('units', ['type' => 'myo', 'name' => 'Bildirim Birimi ' . uniqid()]);
         $this->departmentId = $this->insert('departments', ['name' => 'Bildirim Bölümü ' . uniqid(), 'unit_id' => $this->unitId]);
         $this->programId = $this->insert('programs', ['name' => 'Bildirim Programı ' . uniqid(), 'department_id' => $this->departmentId]);
+    }
+
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+        $this->getDb()->exec("DO RELEASE_LOCK('schedulemaker_push_queue')");
     }
 
     private function user(string $role, array $data = []): User
