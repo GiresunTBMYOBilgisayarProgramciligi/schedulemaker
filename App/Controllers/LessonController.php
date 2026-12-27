@@ -540,6 +540,7 @@ class LessonController extends Controller
      */
     public function updateAssignment(array $requestData): array
     {
+        $requestData = $this->keepRegisteredSemesterNo($requestData);
         $dto = (new LessonValidator(isAssignmentUpdate: true))->getDTO($requestData);
 
         // Kimin hangi alanı değiştirebileceğini updateLessonData denetler
@@ -549,6 +550,33 @@ class LessonController extends Controller
             'status' => 'success',
             'msg' => 'Ders ataması başarıyla kaydedildi.'
         ];
+    }
+
+    /**
+     * Başka dönemin ataması yapılırken sayfanın önerdiği yarıyılın (Bahar: 3 -> 4, Güz: 4 -> 3) derse yazılmasını önler.
+     * Yarıyıl dersin kendisinde tutulur; değişirse ders etkin dönemin programından ve uygun ders listesinden çıkar.
+     * Etkin dönemin atamasında ya da kullanıcı öneriden farklı bir yarıyıl seçtiğinde gönderilen değer geçerlidir.
+     */
+    private function keepRegisteredSemesterNo(array $requestData): array
+    {
+        $activeSemester = getSettingValue('semester');
+        $activeYear = getSettingValue('academic_year');
+        $semester = trim((string)($requestData['semester'] ?? '')) ?: $activeSemester;
+        $academicYear = trim((string)($requestData['academic_year'] ?? '')) ?: $activeYear;
+        if (empty($requestData['semester_no']) || ($semester === $activeSemester && $academicYear === $activeYear)) {
+            return $requestData;
+        }
+
+        /** @var Lesson|null $lesson */
+        $lesson = (new LessonRepository())->find((int)($requestData['id'] ?? 0));
+        if ($lesson?->program_id && $lesson->semester_no) {
+            $totalSemesters = (new ProgramRepository())->getProgramTotalSemesters((int)$lesson->program_id);
+            if ((int)$requestData['semester_no'] === getSuggestedSemesterNo((int)$lesson->semester_no, $semester, $totalSemesters)) {
+                $requestData['semester_no'] = (int)$lesson->semester_no;
+            }
+        }
+
+        return $requestData;
     }
 
     /**

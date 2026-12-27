@@ -2,9 +2,11 @@
 
 namespace App\Repositories;
 
+use App\Core\Database;
 use App\Enums\ExamType;
 use App\Models\Lesson;
 use App\Models\LessonAssignment;
+use function App\Helpers\getSuggestedSemesterNo;
 
 class LessonRepository extends BaseRepository
 {
@@ -290,5 +292,85 @@ class LessonRepository extends BaseRepository
             'parentLesson' => ['with' => ['program']]
         ])->all();
     }
-}
 
+    /**
+     * Verilen dönemde hocası olduğu halde yarıyılı o dönemin programında görünmeyen dersleri bulur
+     * (Güz'de 4/8, Bahar'da 3/7; bkz. getSuggestedSemesterNo).
+     *
+     * @return array<int, array{id: int, code: string, name: string, program_id: int, program: string, from: int, to: int}>
+     */
+    public function findLessonsInWrongSemester(string $semester, string $academicYear): array
+    {
+        $stmt = Database::getConnection()->prepare(
+            'SELECT l.id, l.code, l.name, l.program_id, p.name AS program, l.semester_no
+             FROM lessons l JOIN programs p ON p.id = l.program_id
+             WHERE EXISTS (SELECT 1 FROM lesson_assignments a WHERE a.lesson_id = l.id AND a.semester = ? AND a.academic_year = ?)
+             ORDER BY p.name, l.code, l.id'
+        );
+        $stmt->execute([$semester, $academicYear]);
+
+        $totals = [];
+        $found = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $programId = (int) $row['program_id'];
+            $totals[$programId] ??= (new ProgramRepository())->getProgramTotalSemesters($programId);
+            $from = (int) $row['semester_no'];
+            $to = getSuggestedSemesterNo($from, $semester, $totals[$programId]);
+            if ($to !== $from) {
+                $found[] = ['id' => (int) $row['id'], 'code' => $row['code'], 'name' => $row['name'],
+                    'program_id' => $programId, 'program' => $row['program'], 'from' => $from, 'to' => $to];
+            }
+        }
+        return $found;
+    }
+
+    /**
+     * Yarıyılı kaymış dersleri düzeltir ve bu sürede yanlış yarıyılın program takvimine yazılan öğeleri doğru takvime taşır.
+     * Çağıran, işlemi transaction içinde yapmalıdır.
+     *
+     * @param array $lessons findLessonsInWrongSemester sonucu
+     * @return int[] Taşınan öğe kimlikleri
+     * @throws \RuntimeException Doğru takvimde aynı saatte başka kayıt varsa
+     */
+    public function moveLessonsToRightSemester(array $lessons, string $semester, string $academicYear): array
+    {
+        $db = Database::getConnection();
+        $update = $db->prepare('UPDATE lessons SET semester_no = ? WHERE id = ?');
+        $shifts = [];
+        foreach ($lessons as $lesson) {
+            $update->execute([$lesson['to'], $lesson['id']]);
+            $shifts["{$lesson['program_id']}|{$lesson['from']}"] = $lesson;
+        }
+
+        $schedules = $db->prepare("SELECT id, type FROM schedules WHERE owner_type = 'program' AND owner_id = ? AND semester_no = ? AND semester = ? AND academic_year = ?");
+        $target = $db->prepare("SELECT id FROM schedules WHERE owner_type = 'program' AND owner_id = ? AND semester_no = ? AND semester = ? AND academic_year = ? AND type = ?");
+        $overlap = $db->prepare('SELECT a.id AS moved, b.id AS existing FROM schedule_items a JOIN schedule_items b
+             ON b.schedule_id = ? AND a.day_index = b.day_index AND a.week_index = b.week_index AND a.start_time < b.end_time AND b.start_time < a.end_time
+             WHERE a.schedule_id = ? LIMIT 1');
+        $items = $db->prepare('SELECT id FROM schedule_items WHERE schedule_id = ?');
+        $moved = [];
+        foreach ($shifts as $shift) {
+            $schedules->execute([$shift['program_id'], $shift['from'], $semester, $academicYear]);
+            foreach ($schedules->fetchAll(\PDO::FETCH_ASSOC) as $wrong) {
+                $items->execute([$wrong['id']]);
+                $itemIds = array_map('intval', $items->fetchAll(\PDO::FETCH_COLUMN));
+                if (!$itemIds) {
+                    continue;
+                }
+                $target->execute([$shift['program_id'], $shift['to'], $semester, $academicYear, $wrong['type']]);
+                $targetId = $target->fetchColumn();
+                if ($targetId === false) {
+                    $db->prepare('UPDATE schedules SET semester_no = ? WHERE id = ?')->execute([$shift['to'], $wrong['id']]);
+                } else {
+                    $overlap->execute([$targetId, $wrong['id']]);
+                    if ($clash = $overlap->fetch(\PDO::FETCH_ASSOC)) {
+                        throw new \RuntimeException("{$shift['program']} programında {$clash['moved']} numaralı öğe, aynı saatteki {$clash['existing']} numaralı öğeyle çakışıyor. Hiçbir değişiklik yapılmadı.");
+                    }
+                    $db->prepare('UPDATE schedule_items SET schedule_id = ? WHERE schedule_id = ?')->execute([$targetId, $wrong['id']]);
+                }
+                $moved = array_merge($moved, $itemIds);
+            }
+        }
+        return $moved;
+    }
+}

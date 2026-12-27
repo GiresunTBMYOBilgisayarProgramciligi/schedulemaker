@@ -13,6 +13,7 @@ use App\Controllers\ProgramController;
 use App\Controllers\ScheduleController;
 use App\Controllers\SettingsController;
 use App\Controllers\UserController;
+use App\Core\Database;
 use App\Core\Gate;
 use App\Enums\UserRole;
 use App\Exceptions\AuthorizationException;
@@ -531,6 +532,53 @@ class AuthorizationReviewFixesTest extends BaseTestCase
         (new LessonController())->updateAssignment(['id' => $lesson, 'lecturer_id' => $colleague, 'size' => 10, 'hours' => 2,
             'semester' => self::SEMESTER, 'academic_year' => self::YEAR]);
         $this->assertSame($colleague, $this->lecturerOf($lesson, self::SEMESTER, self::YEAR));
+    }
+
+    public function testAssigningAnotherPeriodKeepsLessonSemester(): void
+    {
+        $active = getSettingValue('semester');
+        $year = getSettingValue('academic_year');
+        [$other, $registered, $suggested] = $active === 'Güz' ? ['Bahar', 3, 4] : ['Güz', 4, 3];
+        $lesson = $this->makeLesson();
+        $semesterNo = fn() => (int) $this->scalar('SELECT semester_no FROM lessons WHERE id = ?', $lesson);
+        Database::getConnection()->prepare('UPDATE lessons SET semester_no = ? WHERE id = ?')->execute([$registered, $lesson]);
+        $this->actAs($this->makeUser('submanager'));
+        $save = fn(int $no, string $semester) => (new LessonController())->bulkUpdateAssignments([
+            'assignments' => [['id' => $lesson, 'size' => 10, 'hours' => 2, 'type' => 1, 'semester_no' => $no, 'lecturer_id' => '']],
+            'semester' => $semester, 'academic_year' => $year,
+        ]);
+
+        $save($suggested, $other);
+        $this->assertSame($registered, $semesterNo(), 'Başka dönemin önerisi derse yazılmamalı');
+        $save(2, $other);
+        $this->assertSame(2, $semesterNo(), 'Kullanıcının seçtiği yarıyıl yazılmalı');
+        $save($suggested, $active);
+        $this->assertSame($suggested, $semesterNo(), 'Etkin dönemde gönderilen yarıyıl yazılmalı');
+    }
+
+    public function testShiftedLessonsAndTheirItemsAreMovedBack(): void
+    {
+        $lesson = $this->makeLesson(null, $this->makeUser('lecturer'));
+        $db = Database::getConnection();
+        $db->prepare('UPDATE lessons SET semester_no = 4 WHERE id = ?')->execute([$lesson]);
+        $wrong = $this->makeSchedule('program', $this->own['prog'], 'final-exam');
+        $right = $this->makeSchedule('program', $this->own['prog'], 'midterm-exam');
+        $db->prepare("UPDATE schedules SET semester_no = 4 WHERE id = ?")->execute([$wrong]);
+        $db->prepare("UPDATE schedules SET semester_no = 3, type = 'final-exam' WHERE id = ?")->execute([$right]);
+        $item = $this->makeItem($wrong, $lesson);
+        $repo = new \App\Repositories\LessonRepository();
+        $mine = fn() => array_values(array_filter($repo->findLessonsInWrongSemester(self::SEMESTER, self::YEAR), fn($l) => $l['id'] === $lesson));
+
+        $this->assertCount(1, $mine());
+        $this->assertSame([$item], $repo->moveLessonsToRightSemester($mine(), self::SEMESTER, self::YEAR));
+        $this->assertSame([], $mine());
+        $this->assertSame($right, (int) $this->scalar('SELECT schedule_id FROM schedule_items WHERE id = ?', $item));
+
+        // Doğru takvimde aynı saat doluysa taşınmaz
+        $db->prepare('UPDATE lessons SET semester_no = 4 WHERE id = ?')->execute([$lesson]);
+        $this->makeItem($wrong, $lesson);
+        $this->expectException(\RuntimeException::class);
+        $repo->moveLessonsToRightSemester($mine(), self::SEMESTER, self::YEAR);
     }
 
     public function testUbsLessonCannotBeAddedToOtherUnit(): void

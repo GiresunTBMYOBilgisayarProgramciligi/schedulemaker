@@ -10,6 +10,8 @@
 > - Telefon/tarayıcı bildirimleri için site **https** ile açılmalı ve `bin/queue_runner.php` cron ile dakikada bir çalışmalıdır (e-posta kuyruğuyla aynı görev).
 > - Bildirim anahtarı ilk kullanımda `App/storage/vapid_keys.json` dosyasına üretilir; cron kullanıcısı bu dosyayı okuyabilmelidir. Dosya silinirse cihazlar, kullanıcı siteyi bir sonraki açışında yeniden kaydolur.
 > - Sunucudan Google, Mozilla, Apple ve Microsoft bildirim servislerine HTTPS çıkışı açık olmalıdır.
+>
+> **Veri düzeltmesi:** `php bin/fix_lesson_semesters.php` yarıyılı kaymış dersleri raporlar; ders çıkarsa yedek alıp `--apply` ile düzeltin.
 
 ### Added
 - **Bildirim sistemi:** E-postayla gönderilen bilgiler (program yayınlandı, programda değişiklik, program notuna yanıt, şifre sıfırlama isteği) menü çubuğundaki zilde ve Bildirimler sayfasında da görünür. Bildirimler 90 gün saklanır.
@@ -22,6 +24,7 @@
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
 
 ### Fixed
+- Ders atama sayfasında etkin olmayan bir dönem seçiliyken kaydetmek, 3. yarıyıl derslerini 4. yarıyıla taşıyordu; bu dersler Güz programının uygun ders listesinden kayboluyor, eklenen sınavları program sayfasında görünmüyordu.
 - Silinen sınavlar günlüğe ve hocalara giden değişiklik listesine "dersi … silindi" diye yazılıyordu; artık "sınavı … silindi" yazılır.
 - Not görme yetkisi denetimi, sorulan kullanıcı yerine kısmen oturumdaki kullanıcının yetkisine bakıyordu.
 - Program notunu, hocanın yalnızca başka dönemlerde ders verdiği bölümlerin başkanları da görebiliyordu. Artık notun dönemine bakılır: hocanın kendi bölümünün ve o dönem ders verdiği bölümlerin başkanları, birimin müdür ve müdür yardımcıları ile orada özel yetkisi olanlar görür ve bildirim alır.
