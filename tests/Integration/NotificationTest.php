@@ -335,6 +335,7 @@ class NotificationTest extends BaseTestCase
         $request = $requests[0]['request'];
         $this->assertSame('/fcm/send/telefon', $request->getUri()->getPath());
         $this->assertStringStartsWith('vapid t=', $request->getHeaderLine('Authorization'));
+        $this->assertSame('high', $request->getHeaderLine('Urgency'));
         $this->assertStringNotContainsString('program notu', (string)$request->getBody());
     }
 

@@ -150,7 +150,8 @@ class PushService extends BaseService
 
         return new WebPush(
             ['VAPID' => ['subject' => $subject] + VapidKeys::get()],
-            ['TTL' => self::LIFETIME_HOURS * 3600],
+            // Öncelik belirtilmezse Android, ekranı kapalı telefona bildirimi geç teslim edebilir
+            ['TTL' => self::LIFETIME_HOURS * 3600, 'urgency' => 'high'],
             $this->client ?? new Client(['timeout' => 10, 'connect_timeout' => 5, 'allow_redirects' => false]),
             // Kütüphane, isteğe bağlı GMP/BCMath eklentisi yoksa her çalıştırmada uyarı üretir
             logger: new NullLogger()
