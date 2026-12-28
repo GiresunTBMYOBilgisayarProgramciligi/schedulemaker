@@ -5,7 +5,6 @@ use App\Enums\PermissionType;
 use App\Enums\OwnerType;
 use App\Middlewares\AuthMiddleware;
 use App\Helpers\ScheduleViewHelper;
-use App\Services\Notification\PushService;
 use function App\Helpers\getClassFromSemesterNo;
 use function App\Helpers\getSettingValue;
 use function App\Helpers\e;
@@ -66,7 +65,7 @@ $bodyClasses = $no_card ? "" : "card-body p-2 p-md-3";
                 <?php if ($canFollow): ?>
                     <button type="button" class="btn btn-sm btn-outline-warning text-body program-follow ms-auto d-inline-flex align-items-center gap-1" aria-pressed="false"
                         data-program-id="<?= (int)$schedule->owner_id ?>" data-class-no="<?= e(getClassFromSemesterNo($schedule->semester_no)) ?>"
-                        data-academic-year="<?= e((string)$schedule->academic_year) ?>" data-public-key="<?= e((string)(new PushService())->publicKey()) ?>"
+                        data-program-name="<?= e((string)$ownerName) ?>"
                         title="Bu sınıfın ders ve sınav programı yayınlanınca veya değişince bu cihaza bildirim gelir">
                         <i class="bi bi-bell"></i>
                         <span>Bildirim al</span>

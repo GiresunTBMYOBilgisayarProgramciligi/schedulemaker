@@ -22,6 +22,7 @@
 
 use App\Core\View;
 use App\Enums\ExamType;
+use App\Services\Notification\PushService;
 use function App\Helpers\e;
 use function App\Helpers\getSettingValue;
 
@@ -60,7 +61,21 @@ $currentSemester = $selected_semester ?? getSettingValue("semester") ?? 'Bahar';
                     <span class="badge text-bg-light border px-3 py-2 rounded-pill d-inline-flex align-items-center gap-2">
                         <i class="bi bi-file-earmark-excel text-success"></i> Excel İndirme
                     </span>
+                    <span class="badge text-bg-light border px-3 py-2 rounded-pill d-inline-flex align-items-center gap-2">
+                        <i class="bi bi-bell text-warning"></i> Mobil Bildirim
+                    </span>
                 </div>
+                <?php if (empty($currentUser)): ?>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mt-4">
+                        <button type="button" class="btn btn-warning rounded-pill px-4 fw-semibold shadow-sm d-inline-flex align-items-center gap-2" id="program-follow-open"
+                            data-bs-toggle="modal" data-bs-target="#programFollowModal"
+                            data-academic-year="<?= e((string)getSettingValue('academic_year')) ?>" data-public-key="<?= e((string)(new PushService())->publicKey()) ?>">
+                            <i class="bi bi-bell"></i>
+                            <span>Bildirimleri aç</span>
+                        </button>
+                        <span class="small text-muted">Programınız yayınlanınca veya değişince telefonunuza haber gelsin.</span>
+                    </div>
+                <?php endif; ?>
             </div>
             <div class="col-12 col-lg-4 text-center d-none d-lg-block">
                 <div class="position-relative d-inline-block">
@@ -351,6 +366,54 @@ $currentSemester = $selected_semester ?? getSettingValue("semester") ?? 'Bahar';
 
 </div>
 <!--end::Portal Page Container-->
+
+<?php if (empty($currentUser)): ?>
+<!--begin::Öğrenci bildirimleri (programFollow.js)-->
+<div class="modal fade" id="programFollowModal" tabindex="-1" aria-labelledby="programFollowModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="programFollowModalLabel"><i class="bi bi-bell text-warning me-2"></i>Program Bildirimleri</h5>
+                <button type="button" class="btn-close shadow-none" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning small d-none" id="program-follow-warning"></div>
+                <div class="mb-4 d-none">
+                    <div class="fw-semibold small mb-2">Bildirimi açık sınıflar</div>
+                    <ul class="list-group" id="program-follow-list"></ul>
+                </div>
+                <p class="text-muted small">Sınıfınızı seçin; ders ve sınav programı yayınlanınca veya değişince bu cihaza bildirim gelir. Üyelik gerekmez.</p>
+                <form autocomplete="off">
+                    <?php $singleUnit = count($units ?? []) === 1; ?>
+                    <div class="mb-3">
+                        <label class="form-label" for="program-follow-unit">Birim</label>
+                        <select class="form-select" id="program-follow-unit" name="unit">
+                            <option value="">Birim seçiniz</option>
+                            <?php foreach ($units ?? [] as $unit): ?>
+                                <option value="<?= (int)$unit->id ?>" <?= $singleUnit ? 'selected' : '' ?>><?= e((string)$unit->name) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="program-follow-department">Bölüm</label>
+                        <select class="form-select" id="program-follow-department" name="department" disabled><option value="">Önce birim seçiniz</option></select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="program-follow-program">Program</label>
+                        <select class="form-select" id="program-follow-program" name="program" disabled><option value="">Önce bölüm seçiniz</option></select>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label" for="program-follow-class">Sınıf</label>
+                        <select class="form-select" id="program-follow-class" name="class" disabled><option value="">Önce program seçiniz</option></select>
+                    </div>
+                    <button type="submit" class="btn btn-warning w-100 rounded-pill fw-semibold" disabled><i class="bi bi-bell me-1"></i><span>Bildirimleri aç</span></button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+<!--end::Öğrenci bildirimleri-->
+<?php endif; ?>
 
 <!--begin::Inline Script for Segmented Pills & Smooth Scroll-->
 <script>

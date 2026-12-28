@@ -67,7 +67,7 @@ include "theme/head.php";
                             <div class="text-danger fs-4"><i class="bi bi-bell"></i></div>
                             <div>
                                 <h6 class="fw-bold mb-1">4. Değişikliklerden Haberdar Olun</h6>
-                                <p class="text-muted small mb-0">Sınıfınızın programını açıp <strong>Bildirim al</strong> düğmesine dokunun; program yayınlanınca veya değişince telefonunuza bildirim gelir. iPhone'da önce Safari'de <strong>Paylaş &gt; Ana Ekrana Ekle</strong> deyip siteyi ana ekrandaki simgeden açın.</p>
+                                <p class="text-muted small mb-0">Sayfanın üstündeki <strong>Bildirimleri aç</strong> düğmesine dokunup sınıfınızı seçin; program yayınlanınca veya değişince telefonunuza bildirim gelir. iPhone'da önce Safari'de <strong>Paylaş &gt; Ana Ekrana Ekle</strong> deyip siteyi ana ekrandaki simgeden açın.</p>
                             </div>
                         </div>
                     </div>
