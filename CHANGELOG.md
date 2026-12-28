@@ -14,7 +14,7 @@
 > **Veri düzeltmesi:** `php bin/fix_lesson_semesters.php` yarıyılı kaymış dersleri raporlar; ders çıkarsa yedek alıp `--apply` ile düzeltin.
 
 ### Added
-- **Bildirim sistemi:** E-postayla gönderilen bilgiler (program yayınlandı, programda değişiklik, program notuna yanıt, şifre sıfırlama isteği) menü çubuğundaki zilde ve Bildirimler sayfasında da görünür. Bildirimler 90 gün saklanır.
+- **Bildirim sistemi:** E-postayla gönderilen bilgiler (program yayınlandı, programda değişiklik, program notuna yanıt, şifre sıfırlama isteği) menü çubuğundaki zilde ve Bildirimler sayfasında da görünür. Zil, sayfa açıkken yarım dakikada bir kendiliğinden güncellenir. Bildirimler 90 gün saklanır.
 - **Telefon ve tarayıcı bildirimleri:** Kullanıcı profil sayfasından bulunduğu cihazda açar; site kapalıyken de bildirim gelir. Ekranı kapalı telefona gecikmeden ulaşması için yüksek öncelikle gönderilir. Çıkış yapılınca o cihazda kapanır. iPhone'da site önce ana ekrana eklenmelidir.
 - **Öğrenci bildirimleri:** Giriş yapmamış öğrenci, ana sayfada sınıfının programındaki "Bildirim al" düğmesiyle o öğretim yılı için bildirim alır. Sınıfın ders veya sınav programı yayınlanınca hemen; yayındaki program değişince, son değişiklikten 30 dakika sonra (08.00–22.00 arası) değişen derslerin adıyla haber verilir. Yalnızca gözetmen değişirse ve geri alınan taşımalarda bildirim gitmez. Kişisel bilgi istenmez.
 - **Bildirim tercihleri:** Profil sayfasında her bildirim türü için e-posta, site içi ve telefon/tarayıcı ayrı ayrı açılıp kapatılır. Şifre sıfırlama e-postası kapatılamaz.

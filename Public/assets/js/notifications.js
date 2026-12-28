@@ -162,14 +162,18 @@ document.addEventListener('DOMContentLoaded', () => {
         count.classList.toggle('d-none', unread === 0);
     };
 
+    const show = ({unread, notifications}) => {
+        setCount(unread);
+        list.replaceChildren(...(notifications.length ? notifications.map(item) : [message('Henüz bildiriminiz yok.')]));
+    };
+
     const load = async () => {
         const result = await PushNotifications.post('/ajax/getnotifications');
         if (result.status !== 'success') {
             list.replaceChildren(message('Bildirimler yüklenemedi.'));
             return;
         }
-        setCount(result.unread);
-        list.replaceChildren(...(result.notifications.length ? result.notifications.map(item) : [message('Henüz bildiriminiz yok.')]));
+        show(result);
     };
 
     bell.addEventListener('show.bs.dropdown', load);
@@ -177,6 +181,38 @@ document.addEventListener('DOMContentLoaded', () => {
     navigator.serviceWorker?.addEventListener('message', (event) => {
         if (event.data === 'notification') load();
     });
+
+    // Telefon/tarayıcı bildirimi kapalı olsa da yeni bildirimler sayfa yenilenmeden görünür
+    const POLL_MS = 30_000;
+    // Başında kimse olmayan açık sekme oturumu süresiz canlı tutmasın
+    const IDLE_MS = 60 * 60_000;
+    const MAX_FAILURES = 3;
+    let lastActivity = Date.now();
+    let lastPoll = Date.now();
+    let failures = 0;
+
+    const poll = async () => {
+        if (document.hidden || failures >= MAX_FAILURES || Date.now() - lastActivity > IDLE_MS) return;
+        lastPoll = Date.now();
+        const result = await PushNotifications.post('/ajax/getnotifications');
+        if (result.status !== 'success') {
+            failures++;
+            return;
+        }
+        failures = 0;
+        if (String(result.unread) === count.textContent) return;
+        show(result);
+    };
+    // Sekmeye veya bilgisayarın başına dönülünce beklemeden bakılır
+    const wake = () => {
+        lastActivity = Date.now();
+        if (document.hidden || Date.now() - lastPoll < POLL_MS) return;
+        failures = 0;
+        poll();
+    };
+    setInterval(poll, POLL_MS);
+    document.addEventListener('visibilitychange', wake);
+    ['pointerdown', 'pointermove', 'keydown'].forEach((type) => document.addEventListener(type, wake, {passive: true}));
 
     document.querySelectorAll('[data-notifications-read]').forEach((button) => button.addEventListener('click', async () => {
         const result = await PushNotifications.post('/ajax/marknotificationsread');
