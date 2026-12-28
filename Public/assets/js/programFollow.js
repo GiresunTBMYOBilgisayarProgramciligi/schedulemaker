@@ -1,5 +1,5 @@
 /**
- * Giriş yapmamış öğrencinin sınıf bildirimlerini açıp kapatması: ana sayfanın üstündeki düğmenin açtığı pencere (program
+ * Giriş yapmamış öğrencinin sınıf bildirimlerini açıp kapatması: ana sayfadaki bildirim şeridinin açtığı pencere (program
  * yayında olmasa da sınıf seçilebilir) ve yayındaki program kartının düğmesi. Abonelik işlemleri notifications.js içindedir.
  */
 document.addEventListener('DOMContentLoaded', () => {
@@ -179,11 +179,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    const followName = ({name, class_no}) => `${name ?? 'Program'} ${class_no}. sınıf`;
+
     const listItem = (follow) => {
         const row = document.createElement('li');
         row.className = 'list-group-item d-flex justify-content-between align-items-center gap-2';
         const text = document.createElement('span');
-        text.textContent = `${follow.name ?? 'Program'} ${follow.class_no}. sınıf`;
+        text.textContent = followName(follow);
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn btn-sm btn-outline-danger';
@@ -194,6 +196,20 @@ document.addEventListener('DOMContentLoaded', () => {
         return row;
     };
 
+    // Hiçbir sınıf takip edilmiyorken sunucunun bastığı yazılar gösterilir
+    const [icon, title, text] = ['icon', 'title', 'text'].map((name) => document.getElementById(`program-follow-${name}`));
+    const initial = {title: title.textContent, text: text.textContent, button: openButton.textContent};
+
+    const renderStrip = (follows) => {
+        const on = follows.length > 0;
+        icon.className = on ? 'bi bi-bell-fill' : 'bi bi-bell';
+        title.textContent = on ? 'Bildirimler açık' : initial.title;
+        text.textContent = on ? follows.map(followName).join(', ') : initial.text;
+        openButton.textContent = on ? 'Yönet' : initial.button;
+        openButton.classList.toggle('btn-primary', !on);
+        openButton.classList.toggle('btn-outline-primary', on);
+    };
+
     const render = () => {
         const reason = PushNotifications.unavailableReason(publicKey);
         const follows = saved();
@@ -201,9 +217,7 @@ document.addEventListener('DOMContentLoaded', () => {
         warning.classList.toggle('d-none', reason === null);
         list.replaceChildren(...follows.map(listItem));
         list.parentElement.classList.toggle('d-none', follows.length === 0);
-        const count = isAllowed() ? follows.length : 0;
-        openButton.querySelector('i').className = count ? 'bi bi-bell-fill' : 'bi bi-bell';
-        openButton.querySelector('span').textContent = count ? `Bildirimler açık (${count} sınıf)` : 'Bildirimleri aç';
+        renderStrip(isAllowed() ? follows : []);
         document.querySelectorAll('.program-follow').forEach(renderCard);
     };
 

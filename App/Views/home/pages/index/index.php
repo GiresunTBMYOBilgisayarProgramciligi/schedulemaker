@@ -62,20 +62,9 @@ $currentSemester = $selected_semester ?? getSettingValue("semester") ?? 'Bahar';
                         <i class="bi bi-file-earmark-excel text-success"></i> Excel İndirme
                     </span>
                     <span class="badge text-bg-light border px-3 py-2 rounded-pill d-inline-flex align-items-center gap-2">
-                        <i class="bi bi-bell text-warning"></i> Mobil Bildirim
+                        <i class="bi bi-bell text-primary"></i> Mobil Bildirim
                     </span>
                 </div>
-                <?php if (empty($currentUser)): ?>
-                    <div class="d-flex flex-wrap align-items-center gap-2 mt-4">
-                        <button type="button" class="btn btn-warning rounded-pill px-4 fw-semibold shadow-sm d-inline-flex align-items-center gap-2" id="program-follow-open"
-                            data-bs-toggle="modal" data-bs-target="#programFollowModal"
-                            data-academic-year="<?= e((string)getSettingValue('academic_year')) ?>" data-public-key="<?= e((string)(new PushService())->publicKey()) ?>">
-                            <i class="bi bi-bell"></i>
-                            <span>Bildirimleri aç</span>
-                        </button>
-                        <span class="small text-muted">Programınız yayınlanınca veya değişince telefonunuza haber gelsin.</span>
-                    </div>
-                <?php endif; ?>
             </div>
             <div class="col-12 col-lg-4 text-center d-none d-lg-block">
                 <div class="position-relative d-inline-block">
@@ -87,6 +76,27 @@ $currentSemester = $selected_semester ?? getSettingValue("semester") ?? 'Bahar';
         </div>
     </section>
     <!--end::Hero Banner Section-->
+
+    <?php if (empty($currentUser)): ?>
+    <!--begin::Bildirim şeridi (programFollow.js)-->
+    <section class="card portal-card mb-4 bg-body" aria-label="Program bildirimleri">
+        <div class="card-body px-4 py-3 d-flex flex-column flex-sm-row align-items-sm-center gap-3">
+            <div class="d-flex align-items-center gap-3 flex-grow-1">
+                <span class="d-inline-flex align-items-center justify-content-center flex-shrink-0 rounded-3 bg-primary-subtle text-primary fs-4" style="width: 48px; height: 48px;">
+                    <i class="bi bi-bell" id="program-follow-icon"></i>
+                </span>
+                <div>
+                    <div class="fw-bold text-body" id="program-follow-title">Programın değişince haberin olsun</div>
+                    <div class="small text-muted" id="program-follow-text">Sınıfını seç, ders ve sınav programı bildirimleri telefonuna gelsin.</div>
+                </div>
+            </div>
+            <button type="button" class="btn btn-primary rounded-pill px-4 fw-semibold flex-shrink-0" id="program-follow-open"
+                data-bs-toggle="modal" data-bs-target="#programFollowModal"
+                data-academic-year="<?= e((string)getSettingValue('academic_year')) ?>" data-public-key="<?= e((string)(new PushService())->publicKey()) ?>">Bildirimleri aç</button>
+        </div>
+    </section>
+    <!--end::Bildirim şeridi-->
+    <?php endif; ?>
 
     <!--begin::Program Filter & Query Studio Card-->
     <section class="card portal-card mb-4 bg-body">
@@ -373,7 +383,7 @@ $currentSemester = $selected_semester ?? getSettingValue("semester") ?? 'Bahar';
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content rounded-4 border-0 shadow">
             <div class="modal-header">
-                <h5 class="modal-title fw-bold" id="programFollowModalLabel"><i class="bi bi-bell text-warning me-2"></i>Program Bildirimleri</h5>
+                <h5 class="modal-title fw-bold" id="programFollowModalLabel"><i class="bi bi-bell text-primary me-2"></i>Program Bildirimleri</h5>
                 <button type="button" class="btn-close shadow-none" data-bs-dismiss="modal" aria-label="Kapat"></button>
             </div>
             <div class="modal-body">
@@ -406,7 +416,7 @@ $currentSemester = $selected_semester ?? getSettingValue("semester") ?? 'Bahar';
                         <label class="form-label" for="program-follow-class">Sınıf</label>
                         <select class="form-select" id="program-follow-class" name="class" disabled><option value="">Önce program seçiniz</option></select>
                     </div>
-                    <button type="submit" class="btn btn-warning w-100 rounded-pill fw-semibold" disabled><i class="bi bi-bell me-1"></i><span>Bildirimleri aç</span></button>
+                    <button type="submit" class="btn btn-primary w-100 rounded-pill fw-semibold" disabled><i class="bi bi-bell me-1"></i><span>Bildirimleri aç</span></button>
                 </form>
             </div>
         </div>
