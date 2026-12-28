@@ -86,8 +86,8 @@ $currentSemester = $selected_semester ?? getSettingValue("semester") ?? 'Bahar';
                     <i class="bi bi-bell" id="program-follow-icon"></i>
                 </span>
                 <div>
-                    <div class="fw-bold text-body" id="program-follow-title">Programın değişince haberin olsun</div>
-                    <div class="small text-muted" id="program-follow-text">Sınıfını seç, ders ve sınav programı bildirimleri telefonuna gelsin.</div>
+                    <div class="fw-bold text-body" id="program-follow-title">Ders ve sınav programından haberdar ol</div>
+                    <div class="small text-muted" id="program-follow-text">Sınıfını seç; programın yayınlandığında veya değiştiğinde telefonuna bildirim gelsin.</div>
                 </div>
             </div>
             <button type="button" class="btn btn-primary rounded-pill px-4 fw-semibold flex-shrink-0" id="program-follow-open"
