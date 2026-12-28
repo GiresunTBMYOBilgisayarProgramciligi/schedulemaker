@@ -1,6 +1,6 @@
 /**
- * Giriş yapmamış öğrencinin sınıf bildirimlerini açıp kapatması: ana sayfadaki bildirim şeridinin açtığı pencere (program
- * yayında olmasa da sınıf seçilebilir) ve yayındaki program kartının düğmesi. Abonelik işlemleri notifications.js içindedir.
+ * Giriş yapmamış öğrencinin, ana sayfadaki bildirim şeridinin açtığı pencereden sınıf bildirimlerini açıp kapatması.
+ * Program yayında olmasa da sınıf seçilebilir. Abonelik işlemleri notifications.js içindedir.
  */
 document.addEventListener('DOMContentLoaded', () => {
     const openButton = document.getElementById('program-follow-open');
@@ -18,7 +18,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const saved = () => JSON.parse(localStorage.getItem(FOLLOWS_KEY) ?? '[]').filter((item) => item.year === year);
     const save = (follows) => localStorage.setItem(FOLLOWS_KEY, JSON.stringify(follows));
     const same = (a, b) => a.program_id === b.program_id && a.class_no === b.class_no;
-    const isFollowed = (follow) => saved().some((item) => same(item, follow));
     const isAllowed = () => PushNotifications.unavailableReason(publicKey) === null && Notification.permission === 'granted';
     const notify = (title, text, type) => new Toast().prepareToast(title, text, type);
 
@@ -94,29 +93,6 @@ document.addEventListener('DOMContentLoaded', () => {
             render();
         }
     };
-
-    // --- Program kartındaki düğme ---
-
-    const cardFollow = ({dataset}) => ({program_id: Number(dataset.programId), class_no: Number(dataset.classNo), name: dataset.programName, year});
-
-    const renderCard = (button) => {
-        const on = isAllowed() && isFollowed(cardFollow(button));
-        button.setAttribute('aria-pressed', String(on));
-        button.classList.toggle('btn-warning', on);
-        button.classList.toggle('btn-outline-warning', !on);
-        button.classList.toggle('text-body', !on);
-        button.querySelector('i').className = on ? 'bi bi-bell-fill' : 'bi bi-bell';
-        button.querySelector('span').textContent = on ? 'Bildirim açık' : 'Bildirim al';
-    };
-
-    document.addEventListener('scheduleLoaded', () => document.querySelectorAll('.program-follow').forEach((button) => {
-        renderCard(button);
-        button.addEventListener('click', () => {
-            const isOn = button.getAttribute('aria-pressed') === 'true';
-            if (!isOn) button.querySelector('span').textContent = 'Açılıyor…';
-            run(button, () => (isOn ? turnOff : turnOn)(cardFollow(button)));
-        });
-    }));
 
     // --- Pencere ---
 
@@ -218,7 +194,6 @@ document.addEventListener('DOMContentLoaded', () => {
         list.replaceChildren(...follows.map(listItem));
         list.parentElement.classList.toggle('d-none', follows.length === 0);
         renderStrip(isAllowed() ? follows : []);
-        document.querySelectorAll('.program-follow').forEach(renderCard);
     };
 
     modal.addEventListener('show.bs.modal', () => {

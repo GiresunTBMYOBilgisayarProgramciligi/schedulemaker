@@ -5,8 +5,6 @@ use App\Enums\PermissionType;
 use App\Enums\OwnerType;
 use App\Middlewares\AuthMiddleware;
 use App\Helpers\ScheduleViewHelper;
-use function App\Helpers\getClassFromSemesterNo;
-use function App\Helpers\getSettingValue;
 use function App\Helpers\e;
 /**
  * @var Schedule $schedule
@@ -57,22 +55,7 @@ $bodyClasses = $no_card ? "" : "card-body p-2 p-md-3";
                     </div>
                 <?php endif; ?>
 
-                <?php
-                // Öğrenci bildirimleri: yalnızca giriş yapmamış ziyaretçiye, bu öğretim yılının yayındaki sınıf programında (programFollow.js)
-                $canFollow = !$no_card && AuthMiddleware::user() === null && $schedule->owner_type === OwnerType::PROGRAM->value
-                    && $schedule->is_published && $schedule->semester_no && $schedule->academic_year === getSettingValue('academic_year');
-                ?>
-                <?php if ($canFollow): ?>
-                    <button type="button" class="btn btn-sm btn-outline-warning text-body program-follow ms-auto d-inline-flex align-items-center gap-1" aria-pressed="false"
-                        data-program-id="<?= (int)$schedule->owner_id ?>" data-class-no="<?= e(getClassFromSemesterNo($schedule->semester_no)) ?>"
-                        data-program-name="<?= e((string)$ownerName) ?>"
-                        title="Bu sınıfın ders ve sınav programı yayınlanınca veya değişince bu cihaza bildirim gelir">
-                        <i class="bi bi-bell"></i>
-                        <span>Bildirim al</span>
-                    </button>
-                <?php endif; ?>
-
-                <div class="d-flex <?= $canFollow ? '' : 'ms-auto' ?> <?php echo $no_card ? 'justify-content-end w-100' : 'card-tools'; ?>">
+                <div class="d-flex ms-auto <?php echo $no_card ? 'justify-content-end w-100' : 'card-tools'; ?>">
                     <div class="btn-group btn-group-sm shadow-xs schedule-export-btn-group" role="group" aria-label="Dışa aktarma">
                         <button id="singlePageExport" type="button" class="btn btn-outline-success d-inline-flex align-items-center justify-content-center gap-1"
                             data-owner-type="<?= e((string)$schedule->owner_type) ?>" data-owner-id="<?= (int)$schedule->owner_id ?>" data-semester-no="<?= e((string)($schedule->semester_no ?? '')) ?>" title="Excel Olarak İndir">
