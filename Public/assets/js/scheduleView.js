@@ -157,8 +157,23 @@
                 });
             };
             updateColspans(mql.matches);
+
+            // Hafta seçici mobilde gün seçicinin hemen üstünde, geniş ekranda kart başlığındaki yerinde durur
+            const weekNav = card.querySelector('.week-navigation');
+            if (weekNav && !card.__weekNavHome?.isConnected) {
+                card.__weekNavHome = document.createComment('hafta seçici');
+                weekNav.before(card.__weekNavHome);
+            }
+            const placeWeekNav = (isMobile) => {
+                if (weekNav) isMobile ? nav.before(weekNav) : card.__weekNavHome.after(weekNav);
+            };
+            placeWeekNav(mql.matches);
+
             const mqlController = new AbortController();
-            mql.addEventListener('change', (e) => updateColspans(e.matches), { signal: mqlController.signal });
+            mql.addEventListener('change', (e) => {
+                updateColspans(e.matches);
+                placeWeekNav(e.matches);
+            }, { signal: mqlController.signal });
             card.__mqlController = mqlController;
 
             const dayNameEl = nav.querySelector('.current-day-name');

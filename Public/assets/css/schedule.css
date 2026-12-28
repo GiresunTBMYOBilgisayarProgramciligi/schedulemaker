@@ -1159,6 +1159,11 @@
             margin-bottom: 0.85rem;
         }
 
+        /* Hafta seçici gün seçicinin üstüne taşınır (scheduleView.js) */
+        .schedule-card .card-body .week-navigation {
+            text-align: center;
+        }
+
         .mobile-day-nav-card {
             background-color: var(--bs-body-bg);
             border: 1px solid var(--bs-border-color);

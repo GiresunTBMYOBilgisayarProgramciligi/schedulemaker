@@ -22,6 +22,7 @@
 - **Program notu bildirimi:** Ders veya sınav programı notu eklendiğinde ya da metni değiştiğinde, notu görebilen herkese bildirilir; notu yazana gönderilmez.
 
 ### Changed
+- Mobilde sınav programının hafta seçicisi, gün seçicinin hemen üstünde gösterilir; geniş ekranda yeri değişmedi.
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
 
 ### Fixed
