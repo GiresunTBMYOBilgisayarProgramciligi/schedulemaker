@@ -321,11 +321,11 @@ $currentSemester = $selected_semester ?? getSettingValue("semester") ?? 'Bahar';
                     Yukarıdaki arama stüdyosundan birim/bölüm, öğretim elemanı veya derslik seçimi yaptıktan sonra 
                     <strong class="text-body">Göster</strong> butonuna tıklayarak haftalık çizelgenizi anında listeleyebilirsiniz.
                 </p>
-                <div class="d-inline-flex flex-wrap justify-content-center gap-2">
-                    <span class="badge bg-body-secondary text-secondary border px-3 py-2 rounded-pill">
+                <div class="d-flex flex-wrap justify-content-center gap-2">
+                    <span class="badge bg-body-secondary text-secondary border px-3 py-2 rounded-4 text-wrap lh-base">
                         💡 Sınav programlarında hafta butonlarını kullanarak tüm tarihleri görebilirsiniz
                     </span>
-                    <span class="badge bg-body-secondary text-secondary border px-3 py-2 rounded-pill">
+                    <span class="badge bg-body-secondary text-secondary border px-3 py-2 rounded-4 text-wrap lh-base">
                         📲 'Takvime Kaydet' ile telefonunuza aktarabilirsiniz
                     </span>
                 </div>

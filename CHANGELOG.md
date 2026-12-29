@@ -26,6 +26,8 @@
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
 
 ### Fixed
+- Telefonda yönetim panelinin sol menüsünde son öğeler ekranın altında kalıyordu; menünün tamamına kaydırarak ulaşılabiliyor.
+- Telefonda ana sayfadaki ipucu etiketleri ekrana sığmadığı için sayfa yana kayıyordu.
 - Ana sayfaya sınıf (`semester_no`) içeren bağlantıyla gelindiğinde seçili sınıf yerine tüm sınıflar açılıyordu.
 - Ders atama sayfasında etkin olmayan bir dönem seçiliyken kaydetmek, 3. yarıyıl derslerini 4. yarıyıla taşıyordu; bu dersler Güz programının uygun ders listesinden kayboluyor, eklenen sınavları program sayfasında görünmüyordu.
 - Silinen sınavlar günlüğe ve hocalara giden değişiklik listesine "dersi … silindi" diye yazılıyordu; artık "sınavı … silindi" yazılır.

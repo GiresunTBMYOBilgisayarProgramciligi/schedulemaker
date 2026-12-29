@@ -11,9 +11,10 @@ use App\Models\User;
 $requestUri = $_SERVER["REQUEST_URI"] ?? '';
 ?>
 <!--begin::Sidebar-->
-<aside class="app-sidebar bg-body-secondary shadow" data-bs-theme="dark">
+<!-- Menü, panelde kalan yüksekliği doldurur: şablonun 100vh hesabı telefonda adres çubuğunun altını da sayar ve son öğeler ekran dışında kalır -->
+<aside class="app-sidebar bg-body-secondary shadow d-flex flex-column" data-bs-theme="dark">
     <!--begin::Sidebar Brand-->
-    <div class="sidebar-brand">
+    <div class="sidebar-brand flex-shrink-0">
         <!--begin::Brand Link-->
         <a href="/" class="brand-link text-white">
             <!--begin::Brand Image-->
@@ -32,7 +33,7 @@ $requestUri = $_SERVER["REQUEST_URI"] ?? '';
     </div>
     <!--end::Sidebar Brand-->
     <!--begin::Sidebar Wrapper-->
-    <div class="sidebar-wrapper">
+    <div class="sidebar-wrapper flex-grow-1 h-auto">
         <!-- Sidebar Menu -->
         <nav class="mt-2">
             <!--begin::Sidebar Menu-->
