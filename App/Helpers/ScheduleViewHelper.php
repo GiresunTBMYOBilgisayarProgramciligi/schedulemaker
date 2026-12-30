@@ -561,26 +561,13 @@ class ScheduleViewHelper
             $isExam = ExamType::isExamType($dto->type);
             $type = $isExam ? 'exam' : 'lesson';
 
-            $startDate = null;
-            if ($isExam) {
-                $examTypeEnum = ExamType::tryFrom($dto->type);
-                if ($examTypeEnum) {
-                    $settingKey = $examTypeEnum->startDateSettingKey();
-                    if ($settingKey) {
-                        $startDateString = getSettingValue($settingKey, 'exam');
-                        if ($startDateString) {
-                            $startDate = new \DateTime($startDateString);
-                        }
-                    }
-                }
-            }
+            $examType = ExamType::tryFrom((string) $dto->type);
 
             $maxDayIndex = getSettingValue('maxDayIndex', $type, 4);
             for ($i = 0; $i <= $maxDayIndex; $i++) {
                 $headerTitle = $days[$i];
                 $dateAttr = '';
-                if ($startDate) {
-                    $currentDate = (clone $startDate)->modify("+" . ($weekIndex * 7 + $i) . " days");
+                if ($currentDate = $examType?->dateOf($weekIndex, $i)) {
                     $headerTitle .= '<br><small>' . $currentDate->format('d.m.Y') . '</small>';
                     $dateAttr = ' data-day-date="' . $currentDate->format('d.m.Y') . '"';
                 }
@@ -600,6 +587,7 @@ class ScheduleViewHelper
         $scheduleTableHTML = View::renderPartial('admin', 'schedules', $partialName, [
             'weekRows' => $scheduleRows,
             'weekHeaders' => $allWeekHeaders,
+            'closedDays' => $schedule->closedExamDays(),
             'schedule' => $schedule,
             'only_table' => $only_table,
             'preference_mode' => $preference_mode

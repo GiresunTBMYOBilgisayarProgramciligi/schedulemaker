@@ -266,4 +266,55 @@ class ScheduleItemRepository extends BaseRepository
 
         return $deleted;
     }
+
+    /**
+     * Bir sınav türünün dönemdeki tüm kayıtlarını (sınavlar, görevler, tercihler) verilen gün kadar ileri alır.
+     * bin/shift_makeup_exams.php tarafından kullanılır.
+     *
+     * @return int Güncellenen kayıt sayısı
+     */
+    public function shiftExamDays(ExamType $type, string $semester, string $academicYear, int $days): int
+    {
+        // Son günden başlanır: aynı saatte ertesi günün kaydı durduğu sürece benzersizlik kısıtı güncellemeyi reddeder
+        $stmt = $this->db->prepare(
+            'UPDATE schedule_items SET day_index = day_index + ?
+              WHERE schedule_id IN (SELECT id FROM schedules WHERE type = ? AND semester = ? AND academic_year = ?)
+              ORDER BY day_index DESC'
+        );
+        $stmt->execute([$days, $type->value, $semester, $academicYear]);
+
+        return $stmt->rowCount();
+    }
+
+    /**
+     * Bir sınav türünün dönemdeki kayıtları: her sınav bir kez (program kaydı) ve hocaların kapattığı saatler.
+     *
+     * @return array<int, array{owner: string, owner_type: string, status: string, week_index: int, day_index: int, start_time: string, end_time: string, lesson: string|null}>
+     */
+    public function findExamDayOverview(ExamType $type, string $semester, string $academicYear): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT s.owner_type, COALESCE(CONCAT(p.name, ' ', s.semester_no, '. yarıyıl'), CONCAT(u.name, ' ', u.last_name), '?') AS owner,
+                    si.status, si.week_index, si.day_index, si.start_time, si.end_time, si.data
+               FROM schedule_items si
+               JOIN schedules s ON s.id = si.schedule_id
+               LEFT JOIN programs p ON s.owner_type = 'program' AND p.id = s.owner_id
+               LEFT JOIN users u ON s.owner_type = 'user' AND u.id = s.owner_id
+              WHERE s.type = ? AND s.semester = ? AND s.academic_year = ?
+                AND (s.owner_type = 'program' OR (s.owner_type = 'user' AND si.status = 'unavailable'))
+              ORDER BY s.owner_type, si.week_index, si.day_index, si.start_time, owner"
+        );
+        $stmt->execute([$type->value, $semester, $academicYear]);
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        $names = $this->db->query('SELECT id, name FROM lessons')->fetchAll(\PDO::FETCH_KEY_PAIR);
+
+        return array_map(function (array $row) use ($names) {
+            $data = $row['data'] ? @unserialize($row['data'], ['allowed_classes' => false]) : [];
+            unset($row['data']);
+            $lessonIds = is_array($data) ? array_filter(array_column($data, 'lesson_id')) : [];
+
+            return ['week_index' => (int) $row['week_index'], 'day_index' => (int) $row['day_index']] + $row
+                + ['lesson' => $lessonIds ? implode(', ', array_map(fn($id) => $names[$id] ?? "#$id", $lessonIds)) : null];
+        }, $rows);
+    }
 }

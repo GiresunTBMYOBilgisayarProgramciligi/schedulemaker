@@ -14,6 +14,7 @@
 > **Veri düzeltmesi:** `php bin/fix_lesson_semesters.php` yarıyılı kaymış dersleri raporlar; ders çıkarsa yedek alıp `--apply` ile düzeltin.
 
 ### Added
+- `php bin/shift_makeup_exams.php`: Salı başlayan bütünleme döneminde yanlış güne düşen sınavları gerçek gününe kaydıran tek seferlik komut. `--apply` verilmezse yalnızca listeler.
 - `php bin/combine_makeup_exams.php`: finalde birleştirilmiş dersleri bütünlemede de birleştiren tek seferlik komut. `--apply` verilmezse yalnızca listeler.
 - Finalde birleştirilen dersler, seçili gelen "Bütünlemede de birleştir" kutusuyla bütünlemede de birleştirilir. Mevcut bağlar değişmez.
 - Salonları yetmediği için yarım kalan sınav, ders listesinde ayrı renkte, sınavının saatiyle ve "Salon ekle" düğmesiyle gösterilir; kalan kısım başka bir saate konursa uyarı çıkar.
@@ -30,6 +31,7 @@
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
 
 ### Fixed
+- Sınav dönemi Pazartesi dışında bir gün başlıyorsa gün adı ile tarih uyuşmuyordu ("19.01.2027 Pazartesi"); tablo, Excel, takvim dosyası, uyarılar ve asistan artık aynı tarihi gösterir. Dönemden önceki günler "Sınav yok" olarak kapalıdır.
 - Aynı programdaki derslerin birleşik sınavı düzenlenince program tablosunda üst ders yerine bağlanan dersin adı görünüyordu.
 - Bağlanan dersin sınavı kilitliyken sınav birleştirmek, dersi iki ayrı sınavda bırakıyordu; artık önce kilidin açılması istenir.
 - Telefonda yönetim panelinin sol menüsünde son öğeler ekranın altında kalıyordu; menünün tamamına kaydırarak ulaşılabiliyor.

@@ -392,6 +392,11 @@ class ExamScheduleService extends ScheduleService
                     throw new Exception("Hedef program bulunamadı");
                 }
 
+                if ($weekIndex === 0 && $dayIndex < $targetSchedule->closedExamDays()) {
+                    throw new Exception(TimeHelper::examSlotLabel($targetSchedule->type, ['week_index' => 0, 'day_index' => $dayIndex, 'start_time' => $startTime])
+                        . ": Sınav dönemi bu tarihte başlamadı, bu güne sınav konamaz.");
+                }
+
                 $semester = $targetSchedule->semester;
                 $academicYear = $targetSchedule->academic_year;
 

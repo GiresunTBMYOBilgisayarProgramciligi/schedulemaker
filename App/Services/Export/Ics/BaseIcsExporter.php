@@ -73,6 +73,11 @@ abstract class BaseIcsExporter implements ScheduleExporterInterface
         $startDate = !empty($startDateStr) ? new \DateTime($startDateStr, $timezone) : null;
         $endDate   = !empty($endDateStr)   ? new \DateTime($endDateStr, $timezone)   : null;
 
+        // Sınav tarihleri tabloyla aynı olsun: dönem hafta ortasında başlasa da hesap ilk haftanın Pazartesi gününden yapılır
+        if ($monday = ExamType::tryFrom($type)?->firstMonday()) {
+            $startDate = new \DateTime($monday->format('Y-m-d'), $timezone);
+        }
+
         return [
             'startDate' => $startDate,
             'endDate'   => $endDate,

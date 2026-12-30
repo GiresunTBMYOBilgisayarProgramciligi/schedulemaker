@@ -136,6 +136,10 @@ class ScheduleTools extends AssistantToolSet
         $minutes = $this->optionalInt($input, 'min_minutes', 10, 600) ?? 0;
         $group = $type === 'lesson' ? 'lesson' : 'exam';
         $days = isset($input['day']) ? [$this->day($input)] : range(0, min(6, (int) getSettingValue('maxDayIndex', $group, 4)));
+        if ($weekIndex === 0 && $type !== 'lesson' && $this->examStartDate(ExamType::from($type), $semester, $year)) {
+            // Dönem hafta ortasında başlıyorsa önceki günlere sınav konamaz
+            $days = array_filter($days, fn(int $day) => $day >= ExamType::from($type)->closedDays());
+        }
         $timeline = new TimelineManager();
         $slots = $timeline->getTimeSlots($type);
         $result = [];
@@ -409,14 +413,11 @@ class ScheduleTools extends AssistantToolSet
             return null;
         }
 
-        return \DateTimeImmutable::createFromFormat('!Y-m-d', (string) getSettingValue($type->startDateSettingKey(), 'exam', '')) ?: null;
+        return $type->firstMonday();
     }
 
-    /** Takvim çıktısıyla aynı kural: başlangıç tarihinden sonraki ilk ilgili gün + hafta */
-    private function examDate(\DateTimeImmutable $start, int $weekIndex, int $dayIndex): string
+    private function examDate(\DateTimeImmutable $firstMonday, int $weekIndex, int $dayIndex): string
     {
-        $offset = ($dayIndex + 1 - (int) $start->format('N') + 7) % 7;
-
-        return $start->modify('+' . ($offset + 7 * $weekIndex) . ' days')->format('d.m.Y');
+        return $firstMonday->modify('+' . (7 * $weekIndex + $dayIndex) . ' days')->format('d.m.Y');
     }
 }

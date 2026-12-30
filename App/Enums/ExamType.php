@@ -89,6 +89,43 @@ enum ExamType: string
     }
 
     /**
+     * Sınav takviminin ilk haftasının Pazartesi günü (hafta 0, gün 0). Tablo, Excel, takvim dosyası, uyarılar ve asistan
+     * sınav tarihini buradan hesaplar. Dönem hafta ortasında başlıyorsa önceki günler closedDays() ile kapalıdır.
+     * Başlangıç, tabloda sütunu olmayan bir güne (ör. Pazar) denk gelirse takvim izleyen Pazartesi başlar.
+     */
+    public function firstMonday(): ?\DateTimeImmutable
+    {
+        $start = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) getSettingValue($this->startDateSettingKey(), 'exam', ''));
+        if (!$start) {
+            return null;
+        }
+        $dayIndex = (int) $start->format('N') - 1;
+
+        return $dayIndex > (int) getSettingValue('maxDayIndex', 'exam', 4)
+            ? $start->modify('next monday')
+            : $start->modify("-{$dayIndex} days");
+    }
+
+    /**
+     * Sınavın takvimdeki tarihi; dönem başlangıcı ayarlanmamışsa null.
+     */
+    public function dateOf(int $weekIndex, int $dayIndex): ?\DateTimeImmutable
+    {
+        return $this->firstMonday()?->modify('+' . ($weekIndex * 7 + $dayIndex) . ' days');
+    }
+
+    /**
+     * İlk haftada dönem başlamadan önceki gün sayısı: Salı başlayan dönemde 1 (Pazartesi kapalı), Pazartesi başlayanda 0.
+     */
+    public function closedDays(): int
+    {
+        $monday = $this->firstMonday();
+        $start = getSettingValue($this->startDateSettingKey(), 'exam', '');
+
+        return $monday ? max(0, (int) $monday->diff(new \DateTimeImmutable((string) $start))->format('%r%a')) : 0;
+    }
+
+    /**
      * Sınav döneminin gün sayısı (bitiş tarihi ayarı yoksa başlangıçtan hesaplamak için): final iki hafta, diğerleri bir hafta.
      */
     public function durationDays(): int

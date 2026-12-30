@@ -11,6 +11,7 @@ use function App\Helpers\e;
  * @var Schedule $schedule
  * @var bool $only_table
  * @var bool $preference_mode
+ * @var int $closedDays İlk haftada dönem başlamadan önceki (kapalı) gün sayısı
  */
 
 // rowspan takibi için
@@ -113,7 +114,10 @@ $coveredCells = []; // [$weekIndex][$rowIndex][$dayIndex]
                                     <?php endif; ?>
                                 </td>
                             <?php else: ?>
-                                <?php $emptyDropZone = (isset($only_table) && $only_table) ? '' : 'drop-zone'; ?>
+                                <?php
+                                $isClosed = $weekIndex === 0 && (int) filter_var($dayIndex, FILTER_SANITIZE_NUMBER_INT) < ($closedDays ?? 0);
+                                $emptyDropZone = $isClosed ? 'exam-closed-day' : ((isset($only_table) && $only_table) ? '' : 'drop-zone');
+                                ?>
                                 <td class="<?= $emptyDropZone ?>" data-start-time="<?= $scheduleRow['slotStartTime']->format('H:i') ?>"
                                     data-end-time="<?= $scheduleRow['slotEndTime']->format('H:i') ?>"
                                     data-day-index="<?= (int) filter_var($dayIndex, FILTER_SANITIZE_NUMBER_INT) ?>">

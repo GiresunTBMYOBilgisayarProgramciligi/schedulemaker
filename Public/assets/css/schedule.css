@@ -139,6 +139,18 @@
         content: "Müsait Değil";
     }
 
+    /* Sınav dönemi hafta ortasında başlıyorsa önceki günler */
+    .schedule-table td.exam-closed-day {
+        background: repeating-linear-gradient(45deg, transparent 0 8px, rgba(128, 128, 128, 0.12) 8px 16px);
+        cursor: not-allowed;
+    }
+
+    .schedule-table td.exam-closed-day .empty-slot::after {
+        content: "Sınav yok";
+        color: #6c757d;
+        font-size: 0.75rem;
+    }
+
     .unavailable-for-classroom::after {
         content: "Uygun Derslik Yok";
     }
@@ -1379,7 +1391,7 @@
             justify-content: center;
         }
 
-        .schedule-table-wrapper.mobile-day-view .empty-slot::after {
+        .schedule-table-wrapper.mobile-day-view td:not(.exam-closed-day) .empty-slot::after {
             content: "—";
             color: var(--bs-secondary-color, #adb5bd);
             font-size: 0.95rem;

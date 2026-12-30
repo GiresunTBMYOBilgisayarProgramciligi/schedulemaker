@@ -30,11 +30,8 @@ class TimeHelper
      */
     public static function examSlotLabel(string $examType, array $slot): string
     {
-        $settingKey = ExamType::tryFrom($examType)?->startDateSettingKey();
-        $startDate = $settingKey ? getSettingValue($settingKey, 'exam') : null;
-        $date = $startDate
-            ? (new \DateTime($startDate))->modify('+' . ($slot['week_index'] * 7 + $slot['day_index']) . ' days')->format('d.m.Y')
-            : ($slot['week_index'] + 1) . '. hafta';
+        $date = ExamType::tryFrom($examType)?->dateOf($slot['week_index'], $slot['day_index'])?->format('d.m.Y')
+            ?? ($slot['week_index'] + 1) . '. hafta';
 
         return $date . ' ' . self::dayName($slot['day_index']) . ' ' . substr($slot['start_time'], 0, 5);
     }

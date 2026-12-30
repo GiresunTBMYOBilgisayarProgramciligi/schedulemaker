@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Enums\ExamType;
 use App\Enums\OwnerType;
 use function App\Helpers\getClassFromSemesterNo;
+use function App\Helpers\getSettingValue;
 
 class Schedule extends Model
 {
@@ -151,6 +152,17 @@ class Schedule extends Model
             $this->semester_no = 0;
         }
         parent::create($additionalExclusions, $acceptNull);
+    }
+
+    /**
+     * Sınav takviminin ilk haftasında, dönem başlamadığı için sınav konamayan gün sayısı (haftanın başından).
+     * Dönem tarihleri yalnızca etkin dönem için tanımlı olduğundan eski dönemlerde 0'dır.
+     */
+    public function closedExamDays(): int
+    {
+        return $this->semester === getSettingValue('semester') && $this->academic_year === getSettingValue('academic_year')
+            ? (ExamType::tryFrom((string) $this->type)?->closedDays() ?? 0)
+            : 0;
     }
 
     public function update(array $additionalExclusions = [], bool $acceptNull = true): bool

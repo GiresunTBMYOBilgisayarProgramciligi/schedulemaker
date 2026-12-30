@@ -225,19 +225,14 @@ abstract class BaseExcelExporter implements ScheduleExporterInterface
     }
 
     /**
-     * Sınav türüne göre ayarlarda tanımlı sınav başlangıç tarihini döndürür.
+     * Sınav takviminin ilk Pazartesi gününü döndürür (bkz. ExamType::firstMonday); ders programında null.
      * Gün indeksi 0 bu tarihe, hafta indeksi 1 bu tarihten 7 gün sonrasına karşılık gelir.
      */
     protected function resolveStartDate(string $type): ?\DateTime
     {
-        $settingKey = ExamType::tryFrom($type)?->startDateSettingKey();
-        if ($settingKey === null) {
-            return null;
-        }
+        $monday = ExamType::tryFrom($type)?->firstMonday();
 
-        $startDateString = getSettingValue($settingKey, 'exam');
-
-        return $startDateString ? new \DateTime($startDateString) : null;
+        return $monday ? \DateTime::createFromImmutable($monday) : null;
     }
 
     /**
