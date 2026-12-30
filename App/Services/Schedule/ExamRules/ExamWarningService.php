@@ -35,6 +35,7 @@ class ExamWarningService
         return [
             new DailyExamLimitRule(),
             new AdjacentClassOverlapRule(),
+            new SplitExamRule(),
         ];
     }
 

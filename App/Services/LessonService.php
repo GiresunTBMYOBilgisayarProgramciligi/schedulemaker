@@ -663,7 +663,11 @@ class LessonService extends BaseService
         foreach ($examSchedules as $examSchedule) {
             $items = (new ScheduleItem())->get()->where(['schedule_id' => $examSchedule->id])->all();
             foreach ($items as $item) {
-                $this->scheduleService->deleteScheduleItems([ScheduleItemDTO::fromArray($item->getArray())], false);
+                $result = $this->scheduleService->deleteScheduleItems([ScheduleItemDTO::fromArray($item->getArray())], false);
+                if (!$result->success) {
+                    // Kilitli sınav silinemez; devam edilirse ders hem kendi sınavında hem birleşik sınavda kalır
+                    throw new Exception("Bağlanacak dersin " . $examType->label() . " kaydı kaldırılamadı: " . implode(' ', $result->errors));
+                }
             }
         }
     }
@@ -693,6 +697,67 @@ class LessonService extends BaseService
     private function examRelationOptions(CombineExamLessonDTO $dto): array
     {
         return ['semester' => $dto->semester, 'academic_year' => $dto->academicYear, 'exam_type' => $dto->examType->value];
+    }
+
+    /**
+     * Sınavları DTO'daki türde, istenmişse (alsoMakeup) finalle birlikte bütünlemede de birleştirir.
+     * Bütünlemedeki bir engel (çakışma, başka derse bağlı olma vb.) final birleştirmesini geri almaz; uyarı olarak döner.
+     *
+     * @return array{combined: ExamType[], warnings: string[]}
+     * @throws Exception
+     */
+    public function combineExamLessons(CombineExamLessonDTO $dto): array
+    {
+        $combined = [$dto->examType];
+        $warnings = $this->combineExamLesson($dto);
+
+        if ($dto->alsoMakeup && $dto->examType === ExamType::FINAL) {
+            $makeup = ExamType::MAKEUP;
+            try {
+                $makeupWarnings = $this->combineExamLesson(
+                    new CombineExamLessonDTO($dto->parentId, $dto->childId, $makeup, $dto->semester, $dto->academicYear)
+                );
+                $combined[] = $makeup;
+                $warnings = array_merge($warnings, array_map(fn(string $w) => $makeup->label() . ': ' . $w, $makeupWarnings));
+            } catch (Exception $e) {
+                $this->logger->warning('Bütünleme birleştirilemedi: ' . $e->getMessage(), $this->logContext($dto->toArray()));
+                $warnings[] = $makeup->label() . ' birleştirilemedi: ' . $e->getMessage();
+            }
+        }
+
+        return ['combined' => $combined, 'warnings' => $warnings];
+    }
+
+    /**
+     * Birleştirme sonunda hep üst dersin sınavı kalır; bağlanan dersin kaldırılan sınavı ve yetmeyen salonlar bildirilir.
+     *
+     * @param array $removedSlots Bağlanan dersin birleştirmeden önceki sınav saatleri (Lesson::examSlotsOf)
+     * @return string[]
+     * @throws Exception
+     */
+    private function combinedExamWarnings(Lesson $parentLesson, Lesson $childLesson, array $removedSlots, CombineExamLessonDTO $dto): array
+    {
+        $type = $dto->examType->value;
+        $labels = fn(array $slots) => implode(', ', array_map(fn(array $slot) => TimeHelper::examSlotLabel($type, $slot), $slots));
+        /** @var Lesson $root */
+        $root = (new Lesson())->find($parentLesson->id);
+        $isComplete = $root->IsScheduleComplete($type, $dto->semester, $dto->academicYear);
+        $rootName = $parentLesson->getFullName(addCode: true, addProgram: true);
+        $childName = $childLesson->getFullName(addCode: true, addProgram: true);
+
+        $warnings = [];
+        if ($removedSlots && !$root->exam_slots) {
+            $warnings[] = "{$childName} dersinin {$labels($removedSlots)} sınavı kaldırıldı. {$rootName} dersinin sınavı henüz"
+                . " programa konmadığı için birleşik sınavı yeniden yerleştirin.";
+        } elseif ($removedSlots && $removedSlots !== $root->exam_slots) {
+            $warnings[] = "{$childName} dersinin {$labels($removedSlots)} sınavı kaldırıldı; {$rootName} dersinin"
+                . " {$labels($root->exam_slots)} sınavı geçerli.";
+        }
+        if ($root->exam_slots && !$isComplete) {
+            $warnings[] = "Salonlar {$root->remaining_size} kişi eksik. Sınav programındaki ders listesinden \"Salon ekle\" ile tamamlayın.";
+        }
+
+        return $warnings;
     }
 
     /**
@@ -764,6 +829,8 @@ class LessonService extends BaseService
                 $warnings[] = $this->rootRedirectWarning($requestedParent, $parentLesson, $childLesson, $dto->examType->label());
             }
 
+            $removedSlots = Lesson::examSlotsOf($childLesson->getExamItems($dto->examType->value, $dto->semester, $dto->academicYear));
+
             // Child'ın bu sınav türündeki mevcut sınav schedule'larını temizle (alt dersleri ve grup kardeşleri dahil;
             // hepsi aşağıda yeni kök dersin programından yeniden kopyalanır)
             $this->wipeExamSchedules($childLesson->id, $dto->examType, $dto->semester, $dto->academicYear);
@@ -792,6 +859,7 @@ class LessonService extends BaseService
 
             // Kök dersin bu türdeki mevcut programı child, taşınan alt dersler ve grup kardeşleri için kopyalanır
             $this->syncExamFromRoot($parentLesson, array_merge([(int) $childLesson->id], $movedIds), $dto->examType, $dto->semester, $dto->academicYear);
+            array_push($warnings, ...$this->combinedExamWarnings($parentLesson, $childLesson, $removedSlots, $dto));
 
             $this->logger->info('Sınav birleştirme tamamlandı', $this->logContext([
                 'parent_id'     => $parentLesson->id,

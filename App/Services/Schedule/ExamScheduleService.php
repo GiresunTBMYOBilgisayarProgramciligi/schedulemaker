@@ -400,11 +400,11 @@ class ExamScheduleService extends ScheduleService
                 $examScope = $lesson->getExamScope($targetSchedule->type, $semester, $academicYear);
                 $mainLesson = reset($examScope);
 
-                // Aynı program/yarıyıl tek program owner olur
+                // Aynı program/yarıyıl tek program owner olur; kapsamın ilk dersi (üst ders) adına kaydedilir
                 $uniqueProgramOwners = [];
                 foreach ($examScope as $scopeLesson) {
                     $uniqueProgramOwners["lesson_{$scopeLesson->id}"] = ['type' => 'lesson', 'id' => $scopeLesson->id, 'actual_lesson_id' => $scopeLesson->id];
-                    $uniqueProgramOwners["program_{$scopeLesson->program_id}_{$scopeLesson->semester_no}"] = ['type' => 'program', 'id' => $scopeLesson->program_id, 'semester_no' => $scopeLesson->semester_no, 'actual_lesson_id' => $scopeLesson->id];
+                    $uniqueProgramOwners["program_{$scopeLesson->program_id}_{$scopeLesson->semester_no}"] ??= ['type' => 'program', 'id' => $scopeLesson->program_id, 'semester_no' => $scopeLesson->semester_no, 'actual_lesson_id' => $scopeLesson->id];
                 }
 
                 // ── 2. Çakışma Kontrolü ───────────────────────────────────────────

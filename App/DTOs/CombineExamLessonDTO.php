@@ -16,7 +16,9 @@ readonly class CombineExamLessonDTO
         public int $childId,
         public ExamType $examType,
         public string $semester,
-        public string $academicYear
+        public string $academicYear,
+        /** Final birleştirmesi bütünlemede de yapılsın mı */
+        public bool $alsoMakeup = false
     ) {
     }
 
@@ -27,7 +29,8 @@ readonly class CombineExamLessonDTO
             childId: (int) ($data['child_lesson_id'] ?? 0),
             examType: ExamType::from((string) ($data['exam_type'] ?? '')),
             semester: (string) ($data['semester'] ?? getSettingValue('semester')),
-            academicYear: (string) ($data['academic_year'] ?? getSettingValue('academic_year'))
+            academicYear: (string) ($data['academic_year'] ?? getSettingValue('academic_year')),
+            alsoMakeup: filter_var($data['also_makeup'] ?? false, FILTER_VALIDATE_BOOLEAN)
         );
     }
 
@@ -39,6 +42,7 @@ readonly class CombineExamLessonDTO
             'exam_type'        => $this->examType->value,
             'semester'         => $this->semester,
             'academic_year'    => $this->academicYear,
+            'also_makeup'      => $this->alsoMakeup,
         ];
     }
 }

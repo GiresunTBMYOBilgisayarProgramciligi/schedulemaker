@@ -14,6 +14,9 @@
 > **Veri düzeltmesi:** `php bin/fix_lesson_semesters.php` yarıyılı kaymış dersleri raporlar; ders çıkarsa yedek alıp `--apply` ile düzeltin.
 
 ### Added
+- Finalde birleştirilen dersler, seçili gelen "Bütünlemede de birleştir" kutusuyla bütünlemede de birleştirilir. Mevcut bağlar değişmez.
+- Salonları yetmediği için yarım kalan sınav, ders listesinde ayrı renkte, sınavının saatiyle ve "Salon ekle" düğmesiyle gösterilir; kalan kısım başka bir saate konursa uyarı çıkar.
+- Sınav birleştirince bağlanan dersin kaldırılan sınavı ve eksik kalan salon sayısı bildirilir.
 - **Bildirim sistemi:** E-postayla gönderilen bilgiler (program yayınlandı, programda değişiklik, program notuna yanıt, şifre sıfırlama isteği) menü çubuğundaki zilde ve Bildirimler sayfasında da görünür. Zil, sayfa açıkken yarım dakikada bir kendiliğinden güncellenir. Bildirimler 90 gün saklanır.
 - **Telefon ve tarayıcı bildirimleri:** Kullanıcı profil sayfasından bulunduğu cihazda açar; site kapalıyken de bildirim gelir. Ekranı kapalı telefona gecikmeden ulaşması için yüksek öncelikle gönderilir. Çıkış yapılınca o cihazda kapanır. iPhone'da site önce ana ekrana eklenmelidir.
 - **Öğrenci bildirimleri:** Giriş yapmamış öğrenci, ana sayfadaki "Bildirimleri aç" düğmesinden sınıfını seçerek (program henüz yayında olmasa da) o öğretim yılı için bildirim alır. Sınıfın ders veya sınav programı yayınlanınca hemen; yayındaki program değişince, son değişiklikten 30 dakika sonra (08.00–22.00 arası) değişen derslerin adıyla haber verilir. Yalnızca gözetmen değişirse ve geri alınan taşımalarda bildirim gitmez. Kişisel bilgi istenmez.
@@ -26,6 +29,8 @@
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
 
 ### Fixed
+- Aynı programdaki derslerin birleşik sınavı düzenlenince program tablosunda üst ders yerine bağlanan dersin adı görünüyordu.
+- Bağlanan dersin sınavı kilitliyken sınav birleştirmek, dersi iki ayrı sınavda bırakıyordu; artık önce kilidin açılması istenir.
 - Telefonda yönetim panelinin sol menüsünde son öğeler ekranın altında kalıyordu; menünün tamamına kaydırarak ulaşılabiliyor.
 - Telefonda ana sayfadaki ipucu etiketleri ekrana sığmadığı için sayfa yana kayıyordu.
 - Ana sayfaya sınıf (`semester_no`) içeren bağlantıyla gelindiğinde seçili sınıf yerine tüm sınıflar açılıyordu.

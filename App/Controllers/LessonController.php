@@ -20,6 +20,7 @@ use App\Services\LessonService;
 use App\Middlewares\AuthMiddleware;
 use App\Enums\LessonType;
 use App\Validators\CombineLessonValidator;
+use App\Enums\ExamType;
 use App\Validators\CombineExamLessonValidator;
 use App\Validators\DeleteCombineLessonValidator;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -286,15 +287,19 @@ class LessonController extends Controller
             throw new Exception("Birleştirmek için dersler belirtilmemiş");
         }
 
-        $warnings = (new LessonService())->combineExamLesson($dto);
-        $this->logOutOfScopeCombine('sınav birleştirme', $outOfScope, [
-            'parent_lesson_id' => $dto->parentId,
-            'child_lesson_id' => $dto->childId,
-            'exam_type' => $dto->examType->value,
-        ]);
+        ['combined' => $combined, 'warnings' => $warnings] = (new LessonService())->combineExamLessons($dto);
+        foreach ($combined as $examType) {
+            $this->logOutOfScopeCombine('sınav birleştirme', $outOfScope, [
+                'parent_lesson_id' => $dto->parentId,
+                'child_lesson_id' => $dto->childId,
+                'exam_type' => $examType->value,
+            ]);
+        }
+        $labels = implode(' ve ', array_map(fn(ExamType $type) => $type->label(), $combined));
 
         return [
-            "msg"      => $this->messageWithWarnings($dto->examType->label() . " için sınavlar başarıyla birleştirildi.", $warnings),
+            "msg"      => "{$labels} için sınavlar başarıyla birleştirildi.",
+            "warnings" => $warnings,
             "status"   => "success",
             "redirect" => "self"
         ];

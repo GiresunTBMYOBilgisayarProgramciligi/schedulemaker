@@ -722,6 +722,29 @@
         --text-color-primary: #7b1fa2;
     }
 
+    /* Salonları yetmeyen, yarım kalmış sınav (ders listesinde) */
+    .available-schedule-items .lesson-card.exam-partial {
+        background: var(--bs-danger-bg-subtle);
+        border: 2px dashed var(--bs-danger);
+        color: var(--bs-danger-text-emphasis);
+    }
+
+    .available-schedule-items .lesson-card.exam-partial .lesson-name,
+    .available-schedule-items .lesson-card.exam-partial .lesson-classroom {
+        color: inherit;
+        font-weight: 700;
+    }
+
+    .exam-partial-slot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 8px;
+        margin-top: 4px;
+        font-size: 0.78rem;
+    }
+
     /* 2. Grup Tanımlamaları (Gradient Mixins) */
     /* Grup A (Indigo) */
     .lesson-group-1 {

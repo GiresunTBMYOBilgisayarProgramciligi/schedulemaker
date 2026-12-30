@@ -17,6 +17,34 @@ class ExamScheduleCard extends ScheduleCard {
         if (this.weekCount > 1) {
             this.switchWeek(this.currentWeekIndex);
         }
+        this.card.querySelectorAll('.add-exam-classroom').forEach(button => {
+            button.onclick = () => this.addExamClassroom(button);
+        });
+    }
+
+    /**
+     * Yarım kalan sınavın kendi saatindeki düzenleme penceresini açar (ders listesindeki "Salon ekle").
+     */
+    addExamClassroom(button) {
+        const { weekIndex, dayIndex, startTime } = button.dataset;
+        const lessonId = button.closest('.lesson-card').dataset.lessonId;
+        const table = this.card.querySelector(`table.schedule-table[data-week-index="${weekIndex}"]`)
+            || this.card.querySelector('table.schedule-table');
+        const cell = Array.from(table.querySelectorAll('td[data-start-time]'))
+            .find(td => td.dataset.dayIndex === dayIndex && td.dataset.startTime.slice(0, 5) === startTime && td.querySelector('.lesson-card'));
+        // Gruplu/birleşik sınavda hücredeki kayıt kardeş derse ait olabilir
+        const examCard = cell?.querySelector(`.lesson-card[data-lesson-id="${lessonId}"]`) || cell?.querySelector('.lesson-card');
+
+        if (!examCard) {
+            new Toast().prepareToast("Uyarı", "Sınav bu programda görünmüyor. Dersin program sayfasından düzenleyin.", "warning");
+            return;
+        }
+        if (examCard.dataset.isLocked === 'true') {
+            new Toast().prepareToast("Uyarı", "Kilitli bir sınav ögesi düzenlenemez. Önce kilidi açın.", "warning");
+            return;
+        }
+        if (this.weekCount > 1) this.switchWeek(parseInt(weekIndex, 10));
+        this.editExamScheduleItem(examCard);
     }
 
     /**

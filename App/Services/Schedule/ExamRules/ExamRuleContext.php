@@ -137,6 +137,37 @@ class ExamRuleContext
     }
 
     /**
+     * Dersin (birleşik ve gruplu dersleriyle) aynı sınav türündeki, bu işlemde silinmeyen mevcut oturumları.
+     *
+     * @return array<int, array{week_index: int, day_index: int, start_time: string}>
+     * @throws Exception
+     */
+    public function otherSessions(Lesson $lesson, Schedule $schedule): array
+    {
+        $items = array_filter(
+            $lesson->getExamItems((string) $schedule->type, $schedule->semester, $schedule->academic_year),
+            fn(ScheduleItem $item) => !$this->isExcluded($item)
+        );
+
+        return Lesson::examSlotsOf($items);
+    }
+
+    /**
+     * Eklenecek sınav, aynı işlemde silinen bir sınavla aynı saatte mi (sınavın yerinde düzenlenmesi)?
+     */
+    public function isEditedInPlace(ScheduleItemDTO $dto): bool
+    {
+        foreach ($this->deletedDtos as $deleted) {
+            if ($deleted->weekIndex === $dto->weekIndex && $deleted->dayIndex === $dto->dayIndex
+                && substr($deleted->startTime, 0, 5) === substr($dto->startTime, 0, 5)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Program adını döner (aynı uyarı sırasında tekrar sorgulanmaması için önbelleğe alınır).
      */
     public function programName(int $programId): string

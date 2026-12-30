@@ -2,6 +2,7 @@
 
 namespace App\Helpers;
 
+use App\Enums\ExamType;
 use function App\Helpers\getSettingValue;
 
 /**
@@ -20,6 +21,22 @@ class TimeHelper
     public static function dayName(int $dayIndex, string $default = 'Bu gün'): string
     {
         return self::DAYS[$dayIndex] ?? $default;
+    }
+
+    /**
+     * Sınav saatini "19.01.2027 Salı 10:00" biçiminde yazar; sınavın başlangıç tarihi ayarlanmamışsa "1. hafta Salı 10:00".
+     *
+     * @param array{week_index: int, day_index: int, start_time: string} $slot
+     */
+    public static function examSlotLabel(string $examType, array $slot): string
+    {
+        $settingKey = ExamType::tryFrom($examType)?->startDateSettingKey();
+        $startDate = $settingKey ? getSettingValue($settingKey, 'exam') : null;
+        $date = $startDate
+            ? (new \DateTime($startDate))->modify('+' . ($slot['week_index'] * 7 + $slot['day_index']) . ' days')->format('d.m.Y')
+            : ($slot['week_index'] + 1) . '. hafta';
+
+        return $date . ' ' . self::dayName($slot['day_index']) . ' ' . substr($slot['start_time'], 0, 5);
     }
 
     /**

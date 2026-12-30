@@ -489,6 +489,13 @@ $examLinkBadge = fn(ExamType $examType) => [
                             Birleştirme yalnızca seçilen sınav türü için yapılır. Örneğin ara sınavda birleştirilen dersler
                             final sınavında ayrı kalır; diğer sınav türlerinin programı etkilenmez.
                         </div>
+                        <div class="form-check mt-2 d-none" id="also_makeup_wrapper">
+                            <input class="form-check-input" type="checkbox" name="also_makeup" value="1" id="also_makeup" checked>
+                            <label class="form-check-label" for="also_makeup">Bütünlemede de birleştir</label>
+                        </div>
+                        <div class="form-text">
+                            Birleştirmeden sonra üst dersin sınavı geçerli olur; bağlanan dersin varsa kendi sınavı programdan kaldırılır.
+                        </div>
                     </div>
                     <div class="accordion" id="accordionCombineExamLesson">
                         <div class="accordion-item">

@@ -179,6 +179,9 @@ class ScheduleViewHelper
             /** @var Lesson $lesson */
             $isExam = ExamType::isExamType($schedule->type);
             $cssClass = "lesson-card w-100 " . $lesson->getScheduleCSSClass($isExam);
+            if ($isExam && $lesson->exam_slots) {
+                $cssClass .= ' exam-partial';
+            }
         }
 
         $attrs = [
@@ -267,7 +270,7 @@ class ScheduleViewHelper
 
         return $schedule->type === 'lesson'
             ? ($lesson->hours ?? 0) . ' Saat'
-            : ($lesson->size ?? 0) . ' Kişi';
+            : ($lesson->size ?? 0) . ' Kişi' . ($lesson->exam_slots ? ' eksik' : '');
     }
 
     /**

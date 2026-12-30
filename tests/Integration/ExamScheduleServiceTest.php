@@ -499,7 +499,10 @@ class ExamScheduleServiceTest extends BaseTestCase
         ])->first();
 
         // 2. sınıf sınavı 09:00'a taşınırsa uyarı verir
-        $this->assertCount(1, $this->warnings->check([$this->makeExamDto($secondClassLesson, 1, '09:00:00', '10:00:00', null, $secondClassSchedule)]));
+        $this->assertCount(1, $this->warnings->check(
+            [$this->makeExamDto($secondClassLesson, 1, '09:00:00', '10:00:00', null, $secondClassSchedule)],
+            [$this->makeExamDto($secondClassLesson, 1, '11:00:00', '12:00:00', (int) $existing->id, $secondClassSchedule)]
+        ));
 
         // Mevcut 1. sınıf sınavı 09:00'dan 11:00'a (2. sınıfın kendi saatine) taşınmıyorsa; 2. sınıfın kendi
         // eski kaydı silinecekse sayıma katılmaz: 11:00'daki 2. sınıf kaydı silinip 14:00'a taşınınca uyarı yok
@@ -777,6 +780,132 @@ class ExamScheduleServiceTest extends BaseTestCase
 
         $this->assertSame([], $this->finalItemsOf(OwnerType::LESSON->value, $keptChild), 'Kök silinince alt dersin sınavı silinmeli');
         $this->assertSame([], $this->finalItemsOf(OwnerType::PROGRAM->value, $otherProg, 1));
+    }
+
+    private function combineFinalAndMakeup(int $child): array
+    {
+        return (new \App\Services\LessonService())->combineExamLessons(\App\DTOs\CombineExamLessonDTO::fromArray([
+            'parent_lesson_id' => $this->lessonId, 'child_lesson_id' => $child, 'exam_type' => 'final-exam',
+            'semester' => 'Güz', 'academic_year' => '2025 - 2026', 'also_makeup' => true,
+        ]));
+    }
+
+    private function insertMakeupSchedule(): int
+    {
+        return $this->insert('schedules', [
+            'type' => 'makeup-exam', 'owner_type' => OwnerType::PROGRAM->value, 'owner_id' => $this->progId, 'semester_no' => 1,
+            'semester' => 'Güz', 'academic_year' => '2025 - 2026', 'is_published' => 0,
+        ]);
+    }
+
+    private function makeupSlots(int $lessonId): array
+    {
+        return array_column(\App\Models\Lesson::examSlotsOf(
+            (new \App\Models\Lesson())->find($lessonId)->getExamItems('makeup-exam', 'Güz', '2025 - 2026', [$lessonId])
+        ), 'start_time');
+    }
+
+    /** Final birleştirilirken bütünleme de bağlanır; iki dersin de programı varsa üst dersinki kalır. */
+    public function testCombineFinalAlsoCombinesMakeupAndKeepsParentExam(): void
+    {
+        $child = $this->insertExtraLesson('Bağlanan Ders');
+        $makeup = $this->insertMakeupSchedule();
+        $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 2, '10:00:00', '11:00:00', null, $makeup)]);
+        $this->service->saveExamScheduleItems([$this->makeExamDto($child, 3, '13:00:00', '14:00:00', null, $makeup)]);
+
+        $result = $this->combineFinalAndMakeup($child);
+
+        $this->assertSame([ExamType::FINAL, ExamType::MAKEUP], $result['combined']);
+        $this->assertSame($this->lessonId, $this->examParentOf($child));
+        $this->assertSame($this->lessonId, $this->examParentOf($child, 'makeup-exam'));
+        $this->assertNull($this->examParentOf($child, 'midterm-exam'));
+        $this->assertSame(['10:00'], $this->makeupSlots($child));
+        $this->assertSame(['10:00'], $this->makeupSlots($this->lessonId));
+        $this->assertCount(1, $result['warnings']);
+        $this->assertStringContainsString('13:00 sınavı kaldırıldı', $result['warnings'][0]);
+    }
+
+    /** Aynı programdaki birleşik sınavın program kaydı yeniden kaydedilince de üst ders adına kalır. */
+    public function testJointExamProgramItemBelongsToParentLesson(): void
+    {
+        $this->combineFinalAndMakeup($this->insertExtraLesson('Bağlanan Ders'));
+        $this->service->saveExamScheduleItems([$this->makeExamDto($this->lessonId, 2, '10:00:00', '11:00:00')]);
+
+        $items = $this->finalItemsOf(OwnerType::PROGRAM->value, $this->progId, 1);
+        $this->assertCount(1, $items);
+        $this->assertSame($this->lessonId, (int) $items[0]->data[0]['lesson_id']);
+    }
+
+    public function testCombineFinalWithoutMakeupOptionLeavesMakeupSeparate(): void
+    {
+        $child = $this->insertExtraLesson('Bağlanan Ders');
+        $result = (new \App\Services\LessonService())->combineExamLessons(new \App\DTOs\CombineExamLessonDTO(
+            $this->lessonId, $child, ExamType::FINAL, 'Güz', '2025 - 2026'
+        ));
+        $this->assertSame([ExamType::FINAL], $result['combined']);
+        $this->assertNull($this->examParentOf($child, 'makeup-exam'));
+    }
+
+    /** Üst dersin sınavı yoksa bağlanan dersinki yine kaldırılır; kullanıcı hangi sınavın kalktığını öğrenir. */
+    public function testCombineWarnsWhenOnlyChildHadExam(): void
+    {
+        $child = $this->insertExtraLesson('Bağlanan Ders');
+        $this->service->saveExamScheduleItems([$this->makeExamDto($child, 3, '13:00:00', '14:00:00', null, $this->insertMakeupSchedule())]);
+
+        $result = $this->combineFinalAndMakeup($child);
+
+        $this->assertSame([], $this->makeupSlots($child));
+        $this->assertStringContainsString('yeniden yerleştirin', implode(' ', $result['warnings']));
+    }
+
+    /** Bütünlemedeki engel final birleştirmesini bozmaz, uyarı olur. */
+    public function testMakeupFailureKeepsFinalCombination(): void
+    {
+        $child = $this->insertExtraLesson('Bağlanan Ders');
+        $other = $this->insertExtraLesson('Başka Üst Ders');
+        $this->insert('lesson_combinations', ['parent_lesson_id' => $other, 'child_lesson_id' => $child, 'type' => 'makeup-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026']);
+
+        $result = $this->combineFinalAndMakeup($child);
+
+        $this->assertSame([ExamType::FINAL], $result['combined']);
+        $this->assertSame($this->lessonId, $this->examParentOf($child));
+        $this->assertSame($other, $this->examParentOf($child, 'makeup-exam'));
+        $this->assertStringContainsString('Başka Üst Ders', $result['warnings'][0]);
+    }
+
+    /** Bağlanan dersin kilitli sınavı silinemez; iki sınav birden kalmasın diye birleştirme reddedilir. */
+    public function testCombineRejectsLockedChildExam(): void
+    {
+        $child = $this->insertExtraLesson('Kilitli Ders');
+        $dto = $this->makeExamDto($child, 3, '13:00:00', '14:00:00');
+        $this->service->saveExamScheduleItems([ScheduleItemDTO::fromArray(array_merge($dto->toArray(), ['detail' => ['is_locked' => true]]))]);
+
+        $this->expectExceptionMessage('Kilitli');
+        (new \App\Services\LessonService())->combineExamLesson(new \App\DTOs\CombineExamLessonDTO(
+            $this->lessonId, $child, ExamType::FINAL, 'Güz', '2025 - 2026'
+        ));
+    }
+
+    /** Yarım kalan sınavın kalanı başka saate konunca uyarılır; yerinde düzenleme ve taşıma uyarı vermez. */
+    public function testSplitExamWarnsOnlyForDifferentTime(): void
+    {
+        $this->getDb()->exec("UPDATE lessons SET size = 80 WHERE id = {$this->lessonId}");
+        $this->saveFinalWithClassroom($this->lessonId);
+        $rules = new ExamWarningService([new \App\Services\Schedule\ExamRules\SplitExamRule()]);
+        $other = $this->makeExamDto($this->lessonId, 1, '09:00:00', '10:00:00');
+
+        $lesson = (new \App\Models\Lesson())->find($this->lessonId);
+        $this->assertFalse($lesson->IsScheduleComplete('final-exam', 'Güz', '2025 - 2026'));
+        $this->assertSame([['week_index' => 0, 'day_index' => 3, 'start_time' => '13:00']], $lesson->exam_slots);
+
+        $warnings = $rules->check([$other]);
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString('13:00', $warnings[0]);
+
+        $itemId = (int) $this->finalItemsOf(OwnerType::PROGRAM->value, $this->progId, 1)[0]->id;
+        $existing = $this->makeExamDto($this->lessonId, 3, '13:00:00', '14:00:00', $itemId);
+        $this->assertSame([], $rules->check([$existing], [$existing]), 'Yerinde düzenleme');
+        $this->assertSame([], $rules->check([$other], [$existing]), 'Tek oturumun taşınması');
     }
 
     /** @return int[] [grup A id, grup B id] */

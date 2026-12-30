@@ -45,6 +45,11 @@ class Lesson extends Model
      */
     public ?int $placed_size = 0;
     public ?int $remaining_size = 0;
+    /**
+     * Sınavın yerleştirildiği saatler; IsScheduleComplete doldurur
+     * @var array<int, array{week_index: int, day_index: int, start_time: string}>
+     */
+    public array $exam_slots = [];
 
     public ?User $lecturer = null;
     public ?Department $department = null;
@@ -58,7 +63,7 @@ class Lesson extends Model
     public array $schedules = [];
     public array $assignments = [];
     protected string $table_name = "lessons";
-    protected array $excludeFromDb = ['lecturer', 'department', 'program', 'building', 'parentLesson', 'childLessons', 'examParentLesson', 'examChildLessons', 'schedules', 'assignments', 'placed_hours', 'placed_size', 'remaining_size'];
+    protected array $excludeFromDb = ['lecturer', 'department', 'program', 'building', 'parentLesson', 'childLessons', 'examParentLesson', 'examChildLessons', 'schedules', 'assignments', 'placed_hours', 'placed_size', 'remaining_size', 'exam_slots'];
 
 
 
@@ -684,6 +689,48 @@ class Lesson extends Model
     }
 
     /**
+     * Sınav kapsamındaki tüm derslerin (grup kardeşleri ve sınav birleştirmeleri) verilen türdeki sınav kayıtları.
+     *
+     * @param int[]|null $lessonIds Kapsam önceden hesaplandıysa ders ID'leri
+     * @return ScheduleItem[]
+     * @throws Exception
+     */
+    public function getExamItems(string $examType, ?string $semester = null, ?string $academicYear = null, ?array $lessonIds = null): array
+    {
+        $schedules = (new Schedule())->get()->where([
+            'owner_type' => OwnerType::LESSON->value,
+            'owner_id' => ['in' => $lessonIds ?? $this->getExamAllLinkedLessonIds($examType, $semester, $academicYear)],
+            'type' => $examType,
+            'semester' => $semester ?? getSettingValue('semester'),
+            'academic_year' => $academicYear ?? getSettingValue('academic_year')
+        ])->with('items')->all();
+
+        return array_merge([], ...array_map(fn(Schedule $schedule) => array_values($schedule->items), $schedules));
+    }
+
+    /**
+     * Sınav kayıtlarının benzersiz saatleri, zaman sırasıyla.
+     *
+     * @param ScheduleItem[] $items
+     * @return array<int, array{week_index: int, day_index: int, start_time: string}>
+     */
+    public static function examSlotsOf(array $items): array
+    {
+        $slots = [];
+        foreach ($items as $item) {
+            $start = substr((string) $item->start_time, 0, 5);
+            $slots[sprintf('%03d|%d|%s', $item->week_index, $item->day_index, $start)] = [
+                'week_index' => (int) $item->week_index,
+                'day_index' => (int) $item->day_index,
+                'start_time' => $start,
+            ];
+        }
+        ksort($slots);
+
+        return array_values($slots);
+    }
+
+    /**
      * Ders saati ile ders adına kayıtlı schedule sayısı aynı ise ders ders programı tamamlanmıştır.
      * @param string $type schedule type
      * @return bool true if complete
@@ -701,14 +748,8 @@ class Lesson extends Model
 
             // Toplam grup mevcudunu hesapla
             $targetSize = (new Lesson())->get()->where(['id' => ['in' => $linkedIds]])->sum('size');
-            // Tüm bağlı derslerin programlarını çek
-            $schedules = (new Schedule())->get()->where([
-                'owner_type' => OwnerType::LESSON->value,
-                'owner_id' => ['in' => $linkedIds],
-                'type' => $type,
-                'semester' => $semester,
-                'academic_year' => $academicYear
-            ])->with('items')->all();
+            $items = $this->getExamItems($type, $semester, $academicYear, $linkedIds);
+            $this->exam_slots = self::examSlotsOf($items);
         } else {
             $targetSize = isset($this->hours) ? $this->hours : 0;
             $schedules = (new Schedule())->get()->where([
@@ -718,13 +759,7 @@ class Lesson extends Model
                 'semester' => $semester,
                 'academic_year' => $academicYear
             ])->with('items')->all();
-        }
-
-        $items = [];
-        foreach ($schedules as $schedule) {
-            foreach ($schedule->items as $item) {
-                $items[] = $item;
-            }
+            $items = array_merge([], ...array_map(fn(Schedule $schedule) => array_values($schedule->items), $schedules));
         }
 
         $this->placed_size = 0;

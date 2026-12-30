@@ -46,9 +46,37 @@ function setupExamLinkedMarkers() {
     });
 }
 
+/** Kaldırılan sınav, eksik salon gibi uyarılar okunabilsin diye pencerede kalır; pencere kapanınca sayfa yenilenir. */
+function showCombineResult({msg, warnings}) {
+    const modal = document.getElementById('CombineExamLessonModal');
+    const line = (className, text) => {
+        const element = document.createElement('div');
+        element.className = className;
+        element.textContent = text;
+        return element;
+    };
+    modal.querySelector('.modal-body').replaceChildren(
+        line('alert alert-success', msg),
+        ...warnings.map(warning => line('alert alert-warning', warning))
+    );
+    modal.querySelector('.modal-footer [type="submit"]')?.remove();
+    modal.addEventListener('hidden.bs.modal', () => location.reload(), {once: true});
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     const combineExamForm = document.getElementById('CombineExamLesson');
     if (!combineExamForm) return;
+
+    // Bütünleme kutusu yalnızca final birleştirirken gösterilir
+    const typeSelect = document.getElementById('combine_exam_type');
+    const alsoMakeup = document.getElementById('also_makeup');
+    const toggleMakeup = () => {
+        const isFinal = typeSelect.value === 'final-exam';
+        alsoMakeup.disabled = !isFinal;
+        document.getElementById('also_makeup_wrapper').classList.toggle('d-none', !isFinal);
+    };
+    typeSelect.addEventListener('change', toggleMakeup);
+    toggleMakeup();
 
     // Tom-select formEvents.js'teki DOMContentLoaded'da kurulur; kurulumdan sonra çalışsın
     setTimeout(setupExamLinkedMarkers, 0);
@@ -94,6 +122,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     parent_lesson_id: parseInt(finalParentId),
                     child_lesson_id: parseInt(finalChildId),
                     exam_type: examType,
+                    also_makeup: formData.has('also_makeup'),
                     // Sayfada gösterilen dönem (formdaki gizli alanlar); sunucu işlemi bu döneme göre yapar
                     semester: formData.get('semester'),
                     academic_year: formData.get('academic_year')
@@ -102,6 +131,10 @@ document.addEventListener('DOMContentLoaded', function () {
             const data = await res.json();
 
             if (data.status === 'success') {
+                if (data.warnings?.length) {
+                    showCombineResult(data);
+                    return;
+                }
                 new Toast().prepareToast('Başarılı', data.msg, 'success');
                 if (data.redirect === 'self') setTimeout(() => location.reload(), 1200);
             } else {

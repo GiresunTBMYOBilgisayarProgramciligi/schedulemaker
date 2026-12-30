@@ -2,6 +2,7 @@
 use App\Core\View;
 use App\Enums\ExamType;
 use App\Helpers\ScheduleViewHelper;
+use App\Helpers\TimeHelper;
 use function App\Helpers\e;
 
 /**
@@ -16,9 +17,10 @@ use function App\Helpers\e;
  * @var bool $isDummy                      Dummy kart mı
  */
 
-$attrString = ScheduleViewHelper::renderAttributes(
-    ScheduleViewHelper::buildAvailableLessonAttributes($lesson, $schedule, $isDummy)
-);
+$attributes = ScheduleViewHelper::buildAvailableLessonAttributes($lesson, $schedule, $isDummy);
+$attrString = ScheduleViewHelper::renderAttributes($attributes);
+// Salonları yetmediği için yarım kalan sınavın programdaki saatleri
+$examSlots = !$isDummy && ExamType::isExamType($schedule->type) ? $lesson->exam_slots : [];
 
 $lessonName = ScheduleViewHelper::getAvailableLessonName($lesson, $schedule, $isDummy);
 $infoText = ScheduleViewHelper::getAvailableLessonInfoText($lesson, $schedule, $isDummy);
@@ -63,6 +65,16 @@ if (!$isDummy) {
                 <?= e($infoText) ?>
             </span>
         </div>
+
+        <?php foreach ($examSlots as $slot): ?>
+            <div class="exam-partial-slot">
+                <span><i class="bi bi-exclamation-triangle-fill"></i> Sınavı var: <?= e(TimeHelper::examSlotLabel($schedule->type, $slot)) ?></span>
+                <?php if ($attributes['draggable'] === 'true'): ?>
+                    <button type="button" class="btn btn-sm btn-danger py-0 add-exam-classroom" data-week-index="<?= $slot['week_index'] ?>"
+                        data-day-index="<?= $slot['day_index'] ?>" data-start-time="<?= e($slot['start_time']) ?>">Salon ekle</button>
+                <?php endif; ?>
+            </div>
+        <?php endforeach; ?>
 
         <?php if (!$isDummy): ?>
             <?= View::renderComponent('schedules/_childLessons', [
