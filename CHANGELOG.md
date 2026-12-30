@@ -14,6 +14,7 @@
 > **Veri düzeltmesi:** `php bin/fix_lesson_semesters.php` yarıyılı kaymış dersleri raporlar; ders çıkarsa yedek alıp `--apply` ile düzeltin.
 
 ### Added
+- `php bin/combine_makeup_exams.php`: finalde birleştirilmiş dersleri bütünlemede de birleştiren tek seferlik komut. `--apply` verilmezse yalnızca listeler.
 - Finalde birleştirilen dersler, seçili gelen "Bütünlemede de birleştir" kutusuyla bütünlemede de birleştirilir. Mevcut bağlar değişmez.
 - Salonları yetmediği için yarım kalan sınav, ders listesinde ayrı renkte, sınavının saatiyle ve "Salon ekle" düğmesiyle gösterilir; kalan kısım başka bir saate konursa uyarı çıkar.
 - Sınav birleştirince bağlanan dersin kaldırılan sınavı ve eksik kalan salon sayısı bildirilir.

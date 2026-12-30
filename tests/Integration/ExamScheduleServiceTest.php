@@ -825,6 +825,25 @@ class ExamScheduleServiceTest extends BaseTestCase
         $this->assertStringContainsString('13:00 sınavı kaldırıldı', $result['warnings'][0]);
     }
 
+    /** Toplu taşıma komutu yalnızca bütünlemede aynı üst derse bağlı olmayan final bağlarını bulmalı. */
+    public function testFindFinalLinksWithoutSameMakeupLink(): void
+    {
+        $link = fn(int $parent, int $child, string $type) => $this->insert('lesson_combinations', [
+            'parent_lesson_id' => $parent, 'child_lesson_id' => $child, 'type' => $type, 'semester' => 'Güz', 'academic_year' => '2098 - 2099',
+        ]);
+        [$missing, $same, $different, $other] = array_map(fn(string $n) => $this->insertExtraLesson($n), ['Eksik', 'Aynı', 'Farklı', 'Başka Üst']);
+        foreach ([$missing, $same, $different] as $child) {
+            $link($this->lessonId, $child, 'final-exam');
+        }
+        $link($this->lessonId, $same, 'makeup-exam');
+        $link($other, $different, 'makeup-exam');
+
+        $this->assertSame(
+            [$missing => null, $different => $other],
+            array_column((new \App\Repositories\LessonCombinationRepository())->findFinalLinksWithoutSameMakeupLink('Güz', '2098 - 2099'), 'makeup_parent_id', 'child_lesson_id')
+        );
+    }
+
     /** Aynı programdaki birleşik sınavın program kaydı yeniden kaydedilince de üst ders adına kalır. */
     public function testJointExamProgramItemBelongsToParentLesson(): void
     {

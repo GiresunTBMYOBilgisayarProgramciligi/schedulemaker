@@ -169,4 +169,32 @@ class LessonCombinationRepository extends BaseRepository
             ':new_id_self' => $targetLessonId,
         ]);
     }
+
+    /**
+     * Finalde birleştirilmiş, bütünlemede aynı üst derse bağlı olmayan dersler.
+     * bin/combine_makeup_exams.php tarafından kullanılır.
+     *
+     * @return array<int, array{parent_lesson_id: int, child_lesson_id: int, makeup_parent_id: int|null}>
+     *         makeup_parent_id: dersin bütünlemede bağlı olduğu başka üst ders (yoksa null)
+     */
+    public function findFinalLinksWithoutSameMakeupLink(string $semester, string $academicYear): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT f.parent_lesson_id, f.child_lesson_id, m.parent_lesson_id AS makeup_parent_id
+               FROM lesson_combinations f
+               LEFT JOIN lesson_combinations m
+                 ON m.child_lesson_id = f.child_lesson_id AND m.type = ?
+                AND m.semester = f.semester AND m.academic_year = f.academic_year
+              WHERE f.type = ? AND f.semester = ? AND f.academic_year = ?
+                AND (m.id IS NULL OR m.parent_lesson_id <> f.parent_lesson_id)
+              ORDER BY f.parent_lesson_id, f.child_lesson_id"
+        );
+        $stmt->execute([ExamType::MAKEUP->value, ExamType::FINAL->value, $semester, $academicYear]);
+
+        return array_map(fn(array $row) => [
+            'parent_lesson_id' => (int) $row['parent_lesson_id'],
+            'child_lesson_id' => (int) $row['child_lesson_id'],
+            'makeup_parent_id' => $row['makeup_parent_id'] === null ? null : (int) $row['makeup_parent_id'],
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
 }
