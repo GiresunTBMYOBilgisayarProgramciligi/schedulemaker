@@ -275,15 +275,21 @@ class ScheduleItemRepository extends BaseRepository
      */
     public function shiftExamDays(ExamType $type, string $semester, string $academicYear, int $days): int
     {
-        // Son günden başlanır: aynı saatte ertesi günün kaydı durduğu sürece benzersizlik kısıtı güncellemeyi reddeder
+        // Son günden başlanır ve her gün ayrı sorguyla taşınır: aynı saatte ertesi günün kaydı durduğu sürece benzersizlik
+        // kısıtı güncellemeyi reddeder. Tek sorguda ORDER BY yeterli değildir; bazı MariaDB sürümleri alt sorgulu
+        // UPDATE'te sırayı uygulamaz.
         $stmt = $this->db->prepare(
-            'UPDATE schedule_items SET day_index = day_index + ?
-              WHERE schedule_id IN (SELECT id FROM schedules WHERE type = ? AND semester = ? AND academic_year = ?)
-              ORDER BY day_index DESC'
+            'UPDATE schedule_items SET day_index = ?
+              WHERE day_index = ?
+                AND schedule_id IN (SELECT id FROM schedules WHERE type = ? AND semester = ? AND academic_year = ?)'
         );
-        $stmt->execute([$days, $type->value, $semester, $academicYear]);
+        $count = 0;
+        for ($day = 6; $day >= 0; $day--) {
+            $stmt->execute([$day + $days, $day, $type->value, $semester, $academicYear]);
+            $count += $stmt->rowCount();
+        }
 
-        return $stmt->rowCount();
+        return $count;
     }
 
     /**
