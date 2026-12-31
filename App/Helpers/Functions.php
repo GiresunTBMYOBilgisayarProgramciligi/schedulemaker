@@ -185,33 +185,21 @@ function getClassFromSemesterNo($semesterNo): string
 }
 
 /**
- * 3+1 ve 7+1 staj sistemlerinde döneme göre önerilen yarıyıl numarasını döner.
- * Bahar döneminde staj dersleri çift yarıyıla (3 -> 4, 7 -> 8),
- * Güz döneminde staj dersleri tek yarıyıla (4 -> 3, 8 -> 7) aktarılmış olarak listelenir.
+ * Meslek yüksekokullarındaki 3+1 düzeninde dersin verilen dönemde okutulduğu yarıyılı döner: 2. sınıf dersi
+ * Güz'de 3., Bahar'da 4. yarıyıldır. Dört yıllık birimlerde bu düzen olmadığından yarıyıl değişmez.
  *
- * @param int $semesterNo Mevcut yarıyıl numarası
+ * @param int $semesterNo Kayıtlı yarıyıl numarası
  * @param string $semester Dönem ('Güz' veya 'Bahar')
- * @param int $totalSemesters Programın toplam yarıyıl sayısı (MYO: 4, Fakülte: 8)
+ * @param bool $rotates Program bu düzende mi (bkz. ProgramRepository::rotatesSemesters)
  * @return int
  */
-function getSuggestedSemesterNo(int $semesterNo, string $semester, int $totalSemesters = 4): int
+function getSuggestedSemesterNo(int $semesterNo, string $semester, bool $rotates = true): int
 {
-    if ($semester === 'Bahar') {
-        if ($totalSemesters <= 4 && $semesterNo === 3) {
-            return 4;
-        }
-        if ($totalSemesters >= 8 && $semesterNo === 7) {
-            return 8;
-        }
-    } elseif ($semester === 'Güz') {
-        if ($totalSemesters <= 4 && $semesterNo === 4) {
-            return 3;
-        }
-        if ($totalSemesters >= 8 && $semesterNo === 8) {
-            return 7;
-        }
-    }
-    return $semesterNo;
+    return match (true) {
+        $rotates && $semester === 'Bahar' && $semesterNo === 3 => 4,
+        $rotates && $semester === 'Güz' && $semesterNo === 4 => 3,
+        default => $semesterNo,
+    };
 }
 
 /**

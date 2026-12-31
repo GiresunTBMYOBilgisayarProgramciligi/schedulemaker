@@ -17,6 +17,7 @@ use App\Repositories\LessonRepository;
 use App\Repositories\ProgramRepository;
 use App\Repositories\UserRepository;
 use App\Services\LessonService;
+use function App\Helpers\getSuggestedSemesterNo;
 use Exception;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\Csv as CsvReader;
@@ -262,6 +263,9 @@ class UbsLessonParser
         $lessonService = new LessonService();
         /** @var Lesson[] $existingLessons */
         $existingLessons = $lessonService->getLessonsByProgramAndPeriod($programId, $semester, $academicYear);
+        $rotates = (new ProgramRepository())->rotatesSemesters($programId);
+        // Etkin olmayan dönemde kayıtlı dersin yalnızca hocası değişir (bkz. LessonService::limitToLecturerForOtherTerm)
+        $lecturerOnly = !LessonService::isActiveTerm($semester, $academicYear);
 
         /** @var array<string, Lesson> $lessonMap key: "CODE_GROUPNO" */
         $lessonMap = [];
@@ -319,11 +323,11 @@ class UbsLessonParser
                     'group_no'           => (int)$dbLesson->group_no,
                     'name'               => $dbLesson->name,
                     'raw_name'           => $raw['name'],
-                    'hours'              => $hours > 0 ? $hours : (int)$dbLesson->hours,
+                    'hours'              => $hours > 0 && !$lecturerOnly ? $hours : (int)$dbLesson->hours,
                     'db_hours'           => (int)$dbLesson->hours,
-                    'size'               => $raw['size'] > 0 ? $raw['size'] : (int)$dbLesson->size,
+                    'size'               => $raw['size'] > 0 && !$lecturerOnly ? $raw['size'] : (int)$dbLesson->size,
                     'db_size'            => (int)$dbLesson->size,
-                    'semester_no'        => (int)($dbLesson->semester_no ?? 1),
+                    'semester_no'        => getSuggestedSemesterNo((int)($dbLesson->semester_no ?? 1), $semester, $rotates),
                     'type'               => (int)($dbLesson->type ?? LessonType::COMPULSORY->value),
                     'classroom_type'     => (int)($dbLesson->classroom_type ?? ClassroomType::CLASSROOM->value),
                     'building_id'        => (int)($dbLesson->building_id ?? 0),
@@ -388,7 +392,7 @@ class UbsLessonParser
                     'db_hours'           => (int)$dbL->hours,
                     'size'               => (int)$dbL->size,
                     'db_size'            => (int)$dbL->size,
-                    'semester_no'        => (int)($dbL->semester_no ?? 1),
+                    'semester_no'        => getSuggestedSemesterNo((int)($dbL->semester_no ?? 1), $semester, $rotates),
                     'type'               => (int)($dbL->type ?? LessonType::COMPULSORY->value),
                     'classroom_type'     => (int)($dbL->classroom_type ?? ClassroomType::CLASSROOM->value),
                     'building_id'        => (int)($dbL->building_id ?? 0),
@@ -420,6 +424,7 @@ class UbsLessonParser
             ],
             'total_raw_rows'       => count($rows) - ($headerRowIndex + 1),
             'skipped_no_lecturer'  => (count($rows) - ($headerRowIndex + 1)) - count($validRawRows),
+            'lecturer_only'        => $lecturerOnly,
             'existing_count'       => $existingCount,
             'new_count'            => $newCount,
             'missing_in_ubs_count' => $missingInUbsCount,

@@ -534,26 +534,74 @@ class AuthorizationReviewFixesTest extends BaseTestCase
         $this->assertSame($colleague, $this->lecturerOf($lesson, self::SEMESTER, self::YEAR));
     }
 
-    public function testAssigningAnotherPeriodKeepsLessonSemester(): void
+    /** Etkin olmayan dönemde yalnızca hoca yazılır; mevcut, saat, yarıyıl vb. dersin bütün dönemlerinde ortaktır. */
+    public function testOtherTermAssignmentChangesOnlyLecturer(): void
     {
         $active = getSettingValue('semester');
         $year = getSettingValue('academic_year');
         [$other, $registered, $suggested] = $active === 'Güz' ? ['Bahar', 3, 4] : ['Güz', 4, 3];
+        $lecturer = $this->makeUser('lecturer');
         $lesson = $this->makeLesson();
-        $semesterNo = fn() => (int) $this->scalar('SELECT semester_no FROM lessons WHERE id = ?', $lesson);
-        Database::getConnection()->prepare('UPDATE lessons SET semester_no = ? WHERE id = ?')->execute([$registered, $lesson]);
+        $db = Database::getConnection();
+        $db->prepare('UPDATE lessons SET semester_no = ? WHERE id = ?')->execute([$registered, $lesson]);
+        $row = fn() => $db->query("SELECT size, hours, semester_no FROM lessons WHERE id = $lesson")->fetch(\PDO::FETCH_NUM);
         $this->actAs($this->makeUser('submanager'));
-        $save = fn(int $no, string $semester) => (new LessonController())->bulkUpdateAssignments([
-            'assignments' => [['id' => $lesson, 'size' => 10, 'hours' => 2, 'type' => 1, 'semester_no' => $no, 'lecturer_id' => '']],
-            'semester' => $semester, 'academic_year' => $year,
+        $save = fn(array $fields, string $semester) => (new LessonController())->bulkUpdateAssignments([
+            'assignments' => [['id' => $lesson, 'lecturer_id' => $lecturer] + $fields], 'semester' => $semester, 'academic_year' => $year,
         ]);
 
-        $save($suggested, $other);
-        $this->assertSame($registered, $semesterNo(), 'Başka dönemin önerisi derse yazılmamalı');
-        $save(2, $other);
-        $this->assertSame(2, $semesterNo(), 'Kullanıcının seçtiği yarıyıl yazılmalı');
-        $save($suggested, $active);
-        $this->assertSame($suggested, $semesterNo(), 'Etkin dönemde gönderilen yarıyıl yazılmalı');
+        // Sayfanın gösterdiği (önerilen) yarıyıl değişiklik sayılmaz ve derse yazılmaz
+        $save(['size' => 10, 'hours' => 2, 'type' => 1, 'semester_no' => $suggested], $other);
+        $this->assertEquals([10, 2, $registered], $row());
+        $this->assertSame($lecturer, $this->lecturerOf($lesson, $other, $year));
+
+        foreach ([['size' => 25], ['hours' => 3], ['semester_no' => 2]] as $change) {
+            try {
+                $save($change, $other);
+                $this->fail('Ortak alan başka dönemden değiştirilememeli: ' . key($change));
+            } catch (\Exception $e) {
+                $this->assertStringContainsString('yalnızca öğretim elemanı', $e->getMessage());
+            }
+        }
+        (new LessonService())->saveUbsLessonItem(['lesson_id' => $lesson, 'program_id' => $this->own['prog'], 'code' => 'BASKA', 'name' => 'Başka Ad',
+            'lecturer_id' => $lecturer, 'semester' => $other, 'academic_year' => $year]);
+        $this->assertSame('Ders', $this->scalar('SELECT name FROM lessons WHERE id = ?', $lesson));
+        $this->assertEquals([10, 2, $registered], $row());
+
+        $save(['size' => 25, 'semester_no' => $suggested], $active);
+        $this->assertEquals([25, 2, $suggested], $row(), 'Etkin dönemde gönderilen değerler yazılmalı');
+    }
+
+    /** Etkin dönem değişince MYO'nun bütün 2. sınıf dersleri o dönemin yarıyılına geçer; dört yıllık birimlerinki değişmez. */
+    public function testChangingActiveTermMovesOnlyVocationalLessons(): void
+    {
+        $db = Database::getConnection();
+        $db->prepare("UPDATE units SET type = 'myo' WHERE id = ?")->execute([$this->own['unit']]);
+        $db->prepare("UPDATE units SET type = 'fakulte' WHERE id = ?")->execute([$this->other['unit']]);
+        $lecturer = $this->makeUser('lecturer');
+        $year = '2098 - 2099';
+        $setTerm = function (string $semester) use ($year): int {
+            $service = new \App\Services\SettingsService();
+            $service->saveMultipleSettings([
+                new \App\DTOs\SettingDTO(group: 'general', key: 'semester', value: $semester, type: 'string'),
+                new \App\DTOs\SettingDTO(group: 'general', key: 'academic_year', value: $year, type: 'string'),
+            ]);
+            return $service->movedLessonCount;
+        };
+        $setTerm('Güz');
+        $lessons = [
+            'spring' => $this->makeLesson(null, $lecturer, 'Bahar', $year),
+            'unassigned' => $this->makeLesson(),
+            'faculty' => $this->makeLesson($this->other, $lecturer, 'Bahar', $year),
+        ];
+        $db->exec('UPDATE lessons SET semester_no = 3 WHERE id IN (' . implode(',', $lessons) . ')');
+        $semesters = fn() => array_map(fn(int $id) => (int) $this->scalar('SELECT semester_no FROM lessons WHERE id = ?', $id), $lessons);
+
+        $this->assertGreaterThanOrEqual(2, $setTerm('Bahar'));
+        $this->assertSame(['spring' => 4, 'unassigned' => 4, 'faculty' => 3], $semesters());
+        $this->assertSame(0, $setTerm('Bahar'), 'Dönem değişmediyse derslere dokunulmamalı');
+        $setTerm('Güz');
+        $this->assertSame(['spring' => 3, 'unassigned' => 3, 'faculty' => 3], $semesters());
     }
 
     public function testShiftedLessonsAndTheirItemsAreMovedBack(): void

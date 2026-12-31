@@ -65,6 +65,15 @@ enum UnitType: string
     }
 
     /**
+     * Son sınıf dersleri iki dönemde de okutulup yarıyılı dönemle birlikte değişen (3+1) düzen yalnızca meslek
+     * yüksekokullarında vardır.
+     */
+    public function rotatesSemesters(): bool
+    {
+        return $this === self::Vocational;
+    }
+
+    /**
      * Tüm tipleri value => label formatında dizi olarak döndürür (form select için).
      */
     public static function toArray(): array

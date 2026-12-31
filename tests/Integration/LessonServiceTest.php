@@ -258,8 +258,9 @@ class LessonServiceTest extends BaseTestCase
             'semester_no' => 2,
             'classroom_type' => 1,
             'building_id' => $this->buildingId,
-            'semester' => 'Bahar',
-            'academic_year' => '2025 - 2026',
+            // Kayıtlı dersin mevcudu yalnızca etkin dönemde güncellenir
+            'semester' => \App\Helpers\getSettingValue('semester'),
+            'academic_year' => \App\Helpers\getSettingValue('academic_year'),
             'lecturer_id' => $this->lecturerId,
         ];
 

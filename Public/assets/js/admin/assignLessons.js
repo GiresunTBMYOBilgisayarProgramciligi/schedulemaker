@@ -232,6 +232,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             cachedLessons = result.lessons || [];
+            setLecturerOnly(Boolean(result.lecturer_only));
             renderTable(cachedLessons, result.valid_semesters || []);
         } catch (error) {
             tableBody.innerHTML = `
@@ -447,6 +448,21 @@ document.addEventListener('DOMContentLoaded', function () {
         return semesterNoTemplate ? semesterNoTemplate.innerHTML : '';
     }
 
+    // Etkin olmayan dönemde yalnızca hoca atanabilir: diğer alanlar dersin kendisinde, yani bütün dönemlerde ortaktır
+    let lecturerOnly = false;
+
+    function setLecturerOnly(value) {
+        lecturerOnly = value;
+        document.getElementById('lecturerOnlyNotice')?.classList.toggle('d-none', !value);
+    }
+
+    function lockSharedFields(tr) {
+        tr.querySelectorAll('.lesson-semester-no, .lesson-type, .lesson-size, .lesson-hours, .lesson-classroom-type, .lesson-building').forEach(field => {
+            field.disabled = true;
+            field.title = 'Etkin olmayan dönemde yalnızca öğretim elemanı değiştirilebilir';
+        });
+    }
+
     // Tabloyu Oluştur
     function renderTable(lessons, validSemesters = []) {
         destroyAllTomSelects();
@@ -554,6 +570,8 @@ document.addEventListener('DOMContentLoaded', function () {
             const btnSave = tr.querySelector('.btn-save-row');
             btnSave.addEventListener('click', () => saveRow(tr));
 
+            if (lecturerOnly) lockSharedFields(tr);
+
             tableBody.appendChild(tr);
         });
     }
@@ -607,13 +625,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 },
                 body: JSON.stringify({
                     id: lessonId,
-                    type: type,
-                    semester_no: semesterNo,
-                    size: size,
-                    hours: hours,
                     lecturer_id: lecturerId,
-                    classroom_type: classroomType,
-                    building_id: buildingId,
+                    ...(lecturerOnly ? {} : {
+                        type: type,
+                        semester_no: semesterNo,
+                        size: size,
+                        hours: hours,
+                        classroom_type: classroomType,
+                        building_id: buildingId
+                    }),
                     academic_year: academicYear,
                     semester: semester
                 })
@@ -671,13 +691,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
             assignments.push({
                 id: lessonId,
-                type: type,
-                semester_no: semesterNo,
-                size: size,
-                hours: hours,
                 lecturer_id: lecturerId,
-                classroom_type: classroomType,
-                building_id: buildingId
+                ...(lecturerOnly ? {} : {
+                    type: type,
+                    semester_no: semesterNo,
+                    size: size,
+                    hours: hours,
+                    classroom_type: classroomType,
+                    building_id: buildingId
+                })
             });
         }
 
@@ -806,6 +828,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
 
                 const data = result.data;
+                setLecturerOnly(Boolean(data.lecturer_only));
                 isUbsMode = true;
                 if (ubsImportBanner) {
                     ubsImportBanner.classList.remove('d-none');
@@ -967,6 +990,9 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             tableBody.appendChild(tr);
+
+            // Yeni derste ortak alanlar da girilir
+            if (lecturerOnly && item.status !== 'new') lockSharedFields(tr);
 
             // Hoca Select'ini TomSelect ile başlat
             const lecturerSelect = tr.querySelector(`#ubs_lecturer_${index}`);

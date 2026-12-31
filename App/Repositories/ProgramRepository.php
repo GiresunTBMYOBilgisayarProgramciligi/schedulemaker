@@ -121,5 +121,17 @@ class ProgramRepository extends BaseRepository
 
         return max($defaultSemesters, $maxRegistered);
     }
-}
 
+    /**
+     * Programın 2. sınıf dersleri dönemle birlikte 3. ve 4. yarıyıl arasında değişiyor mu? (bkz. UnitType::rotatesSemesters)
+     */
+    public function rotatesSemesters(int $programId): bool
+    {
+        /** @var Program|null $program */
+        $program = (new $this->modelClass)->get()->where(['id' => $programId])
+            ->with(['department' => ['with' => ['unit']]])
+            ->first();
+
+        return UnitType::tryFrom((string) $program?->department?->unit?->type)?->rotatesSemesters() ?? false;
+    }
+}

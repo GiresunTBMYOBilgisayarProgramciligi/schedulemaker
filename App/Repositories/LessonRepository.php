@@ -294,28 +294,28 @@ class LessonRepository extends BaseRepository
     }
 
     /**
-     * Verilen dönemde hocası olduğu halde yarıyılı o dönemin programında görünmeyen dersleri bulur
-     * (Güz'de 4/8, Bahar'da 3/7; bkz. getSuggestedSemesterNo).
+     * Yarıyılı verilen dönemin programında görünmeyen dersleri bulur (Güz'de 4, Bahar'da 3; bkz. getSuggestedSemesterNo).
      *
+     * @param bool $onlyAssigned Yalnızca o dönemde hocası olan dersler
      * @return array<int, array{id: int, code: string, name: string, program_id: int, program: string, from: int, to: int}>
      */
-    public function findLessonsInWrongSemester(string $semester, string $academicYear): array
+    public function findLessonsInWrongSemester(string $semester, string $academicYear, bool $onlyAssigned = true): array
     {
         $stmt = Database::getConnection()->prepare(
             'SELECT l.id, l.code, l.name, l.program_id, p.name AS program, l.semester_no
              FROM lessons l JOIN programs p ON p.id = l.program_id
-             WHERE EXISTS (SELECT 1 FROM lesson_assignments a WHERE a.lesson_id = l.id AND a.semester = ? AND a.academic_year = ?)
+             WHERE ? = 0 OR EXISTS (SELECT 1 FROM lesson_assignments a WHERE a.lesson_id = l.id AND a.semester = ? AND a.academic_year = ?)
              ORDER BY p.name, l.code, l.id'
         );
-        $stmt->execute([$semester, $academicYear]);
+        $stmt->execute([(int) $onlyAssigned, $semester, $academicYear]);
 
-        $totals = [];
+        $rotates = [];
         $found = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $programId = (int) $row['program_id'];
-            $totals[$programId] ??= (new ProgramRepository())->getProgramTotalSemesters($programId);
+            $rotates[$programId] ??= (new ProgramRepository())->rotatesSemesters($programId);
             $from = (int) $row['semester_no'];
-            $to = getSuggestedSemesterNo($from, $semester, $totals[$programId]);
+            $to = getSuggestedSemesterNo($from, $semester, $rotates[$programId]);
             if ($to !== $from) {
                 $found[] = ['id' => (int) $row['id'], 'code' => $row['code'], 'name' => $row['name'],
                     'program_id' => $programId, 'program' => $row['program'], 'from' => $from, 'to' => $to];

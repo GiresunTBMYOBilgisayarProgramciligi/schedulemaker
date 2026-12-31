@@ -28,6 +28,9 @@
 - **Program notu bildirimi:** Ders veya sınav programı notu eklendiğinde ya da metni değiştiğinde, notu görebilen herkese bildirilir; notu yazana gönderilmez.
 
 ### Changed
+- Ders Atama sayfasında etkin olmayan dönem seçiliyken yalnızca öğretim elemanı değiştirilebilir; mevcut, saat, tür, yarıyıl, derslik türü ve bina bütün dönemlerde ortak olduğundan kilitlidir. UBS'den içe aktarma da kayıtlı derslerde aynı kuralı uygular.
+- Ayarlardan etkin dönem değiştirilince, meslek yüksekokullarının bütün 2. sınıf dersleri, hocası atanmış olsun olmasın, o dönemin yarıyılına kendiliğinden geçer (Bahar 3 -> 4, Güz 4 -> 3); ayrıca komut çalıştırmak gerekmez.
+- Yarıyılın dönemle değişmesi (3+1 düzeni) yalnızca meslek yüksekokullarında uygulanır; dört yıllık birimlerde Güz tek, Bahar çift yarıyıllar listelenir.
 - Sınav değişikliği günlükleri ve hocalara giden değişiklik bildirimleri sınavın türünü (ara sınav, final, bütünleme) ve tarihini yazar; sınav birleştirme ve bağ kaldırma günlüklerinde tür ve ders adları da yer alır.
 - Mobilde sınav programının hafta seçicisi, gün seçicinin hemen üstünde gösterilir; geniş ekranda yeri değişmedi.
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.

@@ -100,8 +100,10 @@ class LessonAssignmentExcelExporter
             $totalSemesters = $programRepo->getProgramTotalSemesters($pid);
             $lessons = $lessonService->getLessonsByProgramAndPeriod($pid, $semester, $academicYear, $totalSemesters);
 
+            $rotates = $programRepo->rotatesSemesters($pid);
+
             foreach ($lessons as $lesson) {
-                $displaySemesterNo = getSuggestedSemesterNo((int)$lesson->semester_no, $semester, $totalSemesters);
+                $displaySemesterNo = getSuggestedSemesterNo((int)$lesson->semester_no, $semester, $rotates);
                 $allLessonsData[] = [
                     'lesson'             => $lesson,
                     'suggested_semester' => $displaySemesterNo,

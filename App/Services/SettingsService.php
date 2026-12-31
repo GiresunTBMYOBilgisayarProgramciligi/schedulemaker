@@ -4,10 +4,15 @@ namespace App\Services;
 
 use App\Models\Setting;
 use App\Core\Database;
+use App\Repositories\LessonRepository;
 use Exception;
+use function App\Helpers\getSettingValue;
 
 class SettingsService extends BaseService
 {
+    /** Son kaydetmede etkin dönem değiştiği için yarıyılı değişen ders sayısı */
+    public int $movedLessonCount = 0;
+
     /**
      * Toplu ayarları (upsert) veritabanına kaydeder.
      * Tüm işlem bir transaction bloğu içinde yapılır.
@@ -22,6 +27,7 @@ class SettingsService extends BaseService
 
         try {
             return Database::transaction(function () use ($settingsData) {
+                $term = [getSettingValue('semester'), getSettingValue('academic_year')];
                 foreach ($settingsData as $dto) {
                     // Veritabanında aynı group ve key'e sahip kayıt var mı kontrol et
                     $existingSetting = (new Setting())->get()->where([
@@ -44,12 +50,32 @@ class SettingsService extends BaseService
                     'count'    => count($settingsData),
                     'settings' => array_map(fn($dto) => "{$dto->group}.{$dto->key}", $settingsData),
                 ]));
+
+                $newTerm = [getSettingValue('semester'), getSettingValue('academic_year')];
+                $this->movedLessonCount = $newTerm !== $term ? $this->moveLessonsToTerm(...$newTerm) : 0;
                 return true;
             });
         } catch (Exception $e) {
             $this->logger->error('Ayarlar kaydedilirken hata oluştu: ' . $e->getMessage(), $this->logContext());
             throw new Exception("Ayarlar kaydedilirken bir hata oluştu: " . $e->getMessage());
         }
+    }
+
+    /**
+     * Etkin dönem değişince MYO'nun bütün 2. sınıf derslerini, hocası atanmış olsun olmasın, o dönemin yarıyılına alır
+     * (Bahar 3 -> 4, Güz 4 -> 3). Geçmiş dönemlerin programları değişmez.
+     */
+    private function moveLessonsToTerm(?string $semester, ?string $academicYear): int
+    {
+        $repository = new LessonRepository();
+        $lessons = $repository->findLessonsInWrongSemester((string) $semester, (string) $academicYear, onlyAssigned: false);
+        if ($lessons) {
+            $repository->moveLessonsToRightSemester($lessons, (string) $semester, (string) $academicYear);
+            $this->logger->info("Etkin dönem $academicYear $semester oldu, " . count($lessons) . ' dersin yarıyılı güncellendi', $this->logContext([
+                'lessons' => array_map(fn(array $lesson) => "{$lesson['id']}: {$lesson['from']} -> {$lesson['to']}", $lessons),
+            ]));
+        }
+        return count($lessons);
     }
 
     /**

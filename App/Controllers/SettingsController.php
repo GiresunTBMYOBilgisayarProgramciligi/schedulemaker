@@ -37,11 +37,12 @@ class SettingsController extends Controller
         Gate::authorizeRole("admin", false, "Ayarları değiştirme yetkiniz yok");
         $settingsData = (new SettingsValidator())->getDTO($requestData);
 
-        (new SettingsService())->saveMultipleSettings($settingsData);
+        $service = new SettingsService();
+        $service->saveMultipleSettings($settingsData);
 
         return [
             "status" => "success",
-            "msg" => "Ayarlar kaydedildi"
+            "msg" => "Ayarlar kaydedildi" . ($service->movedLessonCount ? ". Dönem değiştiği için $service->movedLessonCount dersin yarıyılı güncellendi." : "")
         ];
     }
 

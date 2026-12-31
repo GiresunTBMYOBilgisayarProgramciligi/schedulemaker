@@ -202,11 +202,11 @@ class LessonAssignmentModuleTest extends BaseTestCase
         $facultySemesters = $programRepo->getProgramTotalSemesters(26);
         $this->assertEquals(8, $facultySemesters);
 
-        $guzFaculty = getSemesterNumbers('Güz', $facultySemesters, true);
-        $this->assertEquals([1, 3, 5, 7, 8], $guzFaculty);
-
-        $baharFaculty = getSemesterNumbers('Bahar', $facultySemesters, true);
-        $this->assertEquals([2, 4, 6, 7, 8], $baharFaculty);
+        // 3+1 düzeni yalnızca MYO'da: fakültede Güz tek, Bahar çift yarıyıllar
+        $this->assertTrue($programRepo->rotatesSemesters(1));
+        $this->assertFalse($programRepo->rotatesSemesters(26));
+        $this->assertEquals([1, 3, 5, 7], getSemesterNumbers('Güz', $facultySemesters, $programRepo->rotatesSemesters(26)));
+        $this->assertEquals([2, 4, 6, 8], getSemesterNumbers('Bahar', $facultySemesters, $programRepo->rotatesSemesters(26)));
     }
 
     /**
@@ -254,7 +254,7 @@ class LessonAssignmentModuleTest extends BaseTestCase
         $lesson->semester_no = 3;
 
         // UI için getSuggestedSemesterNo 4 üretir:
-        $suggestedSemester = getSuggestedSemesterNo((int)$lesson->semester_no, 'Bahar', 4);
+        $suggestedSemester = getSuggestedSemesterNo((int)$lesson->semester_no, 'Bahar');
         $this->assertEquals(4, $suggestedSemester);
 
         // Ancak Excel exporter doğrudan $lesson->semester_no'yu (kayıtlı değeri) kullanır:
@@ -342,7 +342,7 @@ class LessonAssignmentModuleTest extends BaseTestCase
         $originalSemesterNo = $lesson->semester_no;
 
         // Bahar döneminde 4 yarıyıllı bir programda 3. yarıyıl dersi 4 olarak önerilir
-        $suggestedSemesterNo = getSuggestedSemesterNo((int)$lesson->semester_no, 'Bahar', 4);
+        $suggestedSemesterNo = getSuggestedSemesterNo((int)$lesson->semester_no, 'Bahar');
 
         $this->assertSame(4, $suggestedSemesterNo);
         // Orijinal nesne veya veritabanı alanı değişmemelidir
@@ -351,7 +351,7 @@ class LessonAssignmentModuleTest extends BaseTestCase
 
         // Güz döneminde 4 yarıyıllı bir programda 4. yarıyıl dersi 3 olarak önerilir
         $lesson->semester_no = 4;
-        $suggestedFall = getSuggestedSemesterNo((int)$lesson->semester_no, 'Güz', 4);
+        $suggestedFall = getSuggestedSemesterNo((int)$lesson->semester_no, 'Güz');
         $this->assertSame(3, $suggestedFall);
         $this->assertSame(4, $lesson->semester_no);
     }

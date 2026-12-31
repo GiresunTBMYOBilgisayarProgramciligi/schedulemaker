@@ -123,6 +123,12 @@ use function App\Helpers\renderBuildingSelectOptions;
                 </div>
             </div>
 
+            <!-- Etkin olmayan dönem bilgisi (JS gösterir) -->
+            <div id="lecturerOnlyNotice" class="alert alert-info d-none mb-3">
+                <i class="bi bi-lock me-1"></i>
+                Seçili dönem etkin değil, <strong>yalnızca öğretim elemanı</strong> değiştirilebilir. Mevcut, saat, tür, yarıyıl, derslik türü ve bina bütün dönemlerde ortak olduğundan kilitli.
+            </div>
+
             <!-- Dersler Kartı -->
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">

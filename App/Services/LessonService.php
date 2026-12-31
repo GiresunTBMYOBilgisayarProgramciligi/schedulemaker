@@ -24,6 +24,7 @@ use App\DTOs\DeleteCombineLessonDTO;
 use App\DTOs\ScheduleItemDTO;
 use function App\Helpers\getSettingValue;
 use function App\Helpers\getSemesterNumbers;
+use function App\Helpers\getSuggestedSemesterNo;
 use App\Repositories\UserAffiliationRepository;
 use App\Repositories\LessonRepository;
 use App\Repositories\ScheduleRepository;
@@ -1328,9 +1329,46 @@ class LessonService extends BaseService
     public function getLessonsByProgramAndPeriod(int $programId, string $semester, string $academicYear, ?int $totalSemesters = null): array
     {
         $totalSemesters ??= (new ProgramRepository())->getProgramTotalSemesters($programId);
-        $validSemesters = getSemesterNumbers($semester, $totalSemesters, true);
+        $validSemesters = getSemesterNumbers($semester, $totalSemesters, (new ProgramRepository())->rotatesSemesters($programId));
 
         return (new LessonRepository())->getLessonsByProgramAndSemesters($programId, $validSemesters, $semester, $academicYear);
+    }
+
+    public static function isActiveTerm(string $semester, string $academicYear): bool
+    {
+        return $semester === getSettingValue('semester') && $academicYear === getSettingValue('academic_year');
+    }
+
+    /**
+     * Mevcut, saat, tür, yarıyıl, derslik türü ve bina dersin kendisinde tutulur, yani bütün dönemlerde ortaktır. Etkin
+     * olmayan dönemin ataması kaydedilirken yalnızca hoca yazılır; aksi halde sürmekte olan dönemin sınav ve ders
+     * programı değişir. Ortak alan değiştirilmek istenmişse sessizce yok sayılmaz, hata verilir.
+     *
+     * @param array $data Ders atama isteği (id, semester, academic_year ve alanlar)
+     * @throws Exception
+     */
+    public function limitToLecturerForOtherTerm(array $data): array
+    {
+        $semester = trim((string) ($data['semester'] ?? '')) ?: (string) getSettingValue('semester');
+        $academicYear = trim((string) ($data['academic_year'] ?? '')) ?: (string) getSettingValue('academic_year');
+        /** @var Lesson|null $lesson */
+        $lesson = self::isActiveTerm($semester, $academicYear) ? null : (new LessonRepository())->find((int) ($data['id'] ?? 0));
+        if (!$lesson) {
+            return $data;
+        }
+
+        $shown = getSuggestedSemesterNo((int) $lesson->semester_no, $semester, $lesson->program_id && (new ProgramRepository())->rotatesSemesters((int) $lesson->program_id));
+        foreach (['size', 'hours', 'type', 'classroom_type', 'building_id', 'semester_no'] as $field) {
+            $value = $data[$field] ?? '';
+            $allowed = $field === 'semester_no' ? [(int) $lesson->semester_no, $shown] : [(int) $lesson->$field];
+            if ($value !== '' && !in_array((int) $value, $allowed, true)) {
+                throw new Exception("{$lesson->getFullName(addCode: true)}: $academicYear $semester etkin dönem olmadığı için yalnızca öğretim elemanı değiştirilebilir. Sayfayı yenileyip tekrar deneyin.");
+            }
+        }
+
+        // unassign_lecturer hocanın boş gönderilmesinden anlaşılır, bkz. LessonValidator
+        return array_intersect_key($data, array_flip(['id', 'lecturer_id', 'unassign_lecturer']))
+            + ['size' => (int) $lesson->size, 'semester' => $semester, 'academic_year' => $academicYear];
     }
 
     /**
@@ -1366,6 +1404,10 @@ class LessonService extends BaseService
             }
 
             Gate::authorize(PermissionType::UPDATE->value, $lesson, "Bu dersi güncelleme yetkiniz yok.");
+
+            if (!self::isActiveTerm($semester, $academicYear)) {
+                $data = $this->limitToLecturerForOtherTerm(['id' => $lessonId, 'semester' => $semester, 'academic_year' => $academicYear] + $data);
+            }
 
             // Mevcut dersi güncelle
             $lessonData = [

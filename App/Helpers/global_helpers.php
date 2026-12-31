@@ -115,9 +115,9 @@ if (!function_exists('getSuggestedSemesterNo')) {
     /**
      * Önerilen yarıyıl numarasını hesaplar.
      */
-    function getSuggestedSemesterNo(int $semesterNo, string $semester, int $totalSemesters = 4): int
+    function getSuggestedSemesterNo(int $semesterNo, string $semester, bool $rotates = true): int
     {
-        return \App\Helpers\getSuggestedSemesterNo($semesterNo, $semester, $totalSemesters);
+        return \App\Helpers\getSuggestedSemesterNo($semesterNo, $semester, $rotates);
     }
 }
 

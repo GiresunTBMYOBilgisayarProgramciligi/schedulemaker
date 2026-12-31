@@ -88,23 +88,20 @@ class FunctionsTest extends BaseTestCase
     {
         // 3+1 MYO (4 yarıyıl):
         // Bahar seçildiğinde 3. yarıyıl dersi 4 olarak önerilir
-        $this->assertEquals(4, getSuggestedSemesterNo(3, 'Bahar', 4));
-        $this->assertEquals(2, getSuggestedSemesterNo(2, 'Bahar', 4));
-        $this->assertEquals(4, getSuggestedSemesterNo(4, 'Bahar', 4));
+        $this->assertEquals(4, getSuggestedSemesterNo(3, 'Bahar'));
+        $this->assertEquals(2, getSuggestedSemesterNo(2, 'Bahar'));
+        $this->assertEquals(4, getSuggestedSemesterNo(4, 'Bahar'));
 
         // Güz seçildiğinde 4. yarıyıl dersi 3 olarak önerilir
-        $this->assertEquals(3, getSuggestedSemesterNo(4, 'Güz', 4));
-        $this->assertEquals(1, getSuggestedSemesterNo(1, 'Güz', 4));
-        $this->assertEquals(3, getSuggestedSemesterNo(3, 'Güz', 4));
+        $this->assertEquals(3, getSuggestedSemesterNo(4, 'Güz'));
+        $this->assertEquals(1, getSuggestedSemesterNo(1, 'Güz'));
+        $this->assertEquals(3, getSuggestedSemesterNo(3, 'Güz'));
 
-        // 7+1 Fakülte (8 yarıyıl):
-        // Bahar seçildiğinde 7. yarıyıl dersi 8 olarak önerilir
-        $this->assertEquals(8, getSuggestedSemesterNo(7, 'Bahar', 8));
-        $this->assertEquals(6, getSuggestedSemesterNo(6, 'Bahar', 8));
-
-        // Güz seçildiğinde 8. yarıyıl dersi 7 olarak önerilir
-        $this->assertEquals(7, getSuggestedSemesterNo(8, 'Güz', 8));
-        $this->assertEquals(5, getSuggestedSemesterNo(5, 'Güz', 8));
+        // 4 yıllık birimler: yarıyıl dönemle değişmez
+        foreach ([3, 4, 7, 8] as $semesterNo) {
+            $this->assertEquals($semesterNo, getSuggestedSemesterNo($semesterNo, 'Bahar', false));
+            $this->assertEquals($semesterNo, getSuggestedSemesterNo($semesterNo, 'Güz', false));
+        }
     }
 
     public function testGetSemesterSelectOptionsWithInternshipSemesters(): void
