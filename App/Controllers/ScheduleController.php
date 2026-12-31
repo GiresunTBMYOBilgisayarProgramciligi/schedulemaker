@@ -1017,6 +1017,22 @@ class ScheduleController extends Controller
     }
 
     /**
+     * Değişiklik bildirimi penceresinin kapsamı: sayfada seçili program türü ve dönem.
+     *
+     * @return array{type?: string, semester?: string, academic_year?: string}
+     */
+    private function changeScope(array $requestData): array
+    {
+        $scope = [];
+        foreach (['schedule_type' => 'type', 'semester' => 'semester', 'academic_year' => 'academic_year'] as $key => $field) {
+            if (is_string($requestData[$key] ?? null) && $requestData[$key] !== '') {
+                $scope[$field] = $requestData[$key];
+            }
+        }
+        return $scope;
+    }
+
+    /**
      * Bekleyen program değişikliklerini ve etkilenecek öğretim elemanlarını listeler.
      *
      * @param array $requestData
@@ -1030,7 +1046,7 @@ class ScheduleController extends Controller
             throw new AuthorizationException("Değişiklik bildirimlerini görüntüleme yetkiniz yok.");
         }
 
-        $lecturers = (new SchedulePublishService())->getPendingChangesGroupedByLecturer();
+        $lecturers = (new SchedulePublishService())->getPendingChangesGroupedByLecturer($this->changeScope($requestData));
         $totalChanges = array_sum(array_column($lecturers, 'change_count'));
 
         return [
@@ -1059,7 +1075,7 @@ class ScheduleController extends Controller
             }
         }
 
-        $notifiedCount = (new SchedulePublishService())->notifyChanges($lecturerIds);
+        $notifiedCount = (new SchedulePublishService())->notifyChanges($lecturerIds, $this->changeScope($requestData));
         
         if ($notifiedCount === 0) {
             return ["status" => "info", "msg" => "Bildirilecek değişiklik bulunamadı."];

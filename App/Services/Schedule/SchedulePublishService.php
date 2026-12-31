@@ -581,10 +581,11 @@ class SchedulePublishService extends BaseService
      * programların değişiklikleri listelenmez, bildirilmez ve kuyrukta kalır.
      *
      * @param array<int>|null $lecturerIds Belirtilmişse sadece bu hocaların değişiklikleri
+     * @param array{type?: string, semester?: string, academic_year?: string} $scope Sayfada seçili program türü ve dönem
      * @return ScheduleChangeQueue[]
      * @throws Exception
      */
-    private function getNotifiableChanges(?array $lecturerIds = null): array
+    private function getNotifiableChanges(?array $lecturerIds = null, array $scope = []): array
     {
         $query = (new ScheduleChangeQueue())->get()->with(['schedule']);
         if ($lecturerIds !== null) {
@@ -592,7 +593,12 @@ class SchedulePublishService extends BaseService
         }
 
         $allowed = [];
-        return array_values(array_filter($query->all(), function (ScheduleChangeQueue $change) use (&$allowed): bool {
+        return array_values(array_filter($query->all(), function (ScheduleChangeQueue $change) use (&$allowed, $scope): bool {
+            foreach ($scope as $field => $value) {
+                if ($change->schedule?->$field !== $value) {
+                    return false;
+                }
+            }
             return $change->schedule !== null
                 && ($allowed[$change->schedule_id] ??= Gate::check('notify_changes', $change->schedule));
         }));
@@ -601,11 +607,12 @@ class SchedulePublishService extends BaseService
     /**
      * Bekleyen değişiklikleri öğretim elemanlarına göre gruplayarak getirir.
      *
+     * @param array{type?: string, semester?: string, academic_year?: string} $scope Boşsa bütün programlar
      * @return array<int, array{id: int, name: string, email: string, unit_name: ?string, department_name: ?string, program_name: ?string, change_count: int, changes: array}>
      */
-    public function getPendingChangesGroupedByLecturer(): array
+    public function getPendingChangesGroupedByLecturer(array $scope = []): array
     {
-        $changes = $this->getNotifiableChanges();
+        $changes = $this->getNotifiableChanges(null, $scope);
         if (empty($changes)) {
             return [];
         }
@@ -663,10 +670,11 @@ class SchedulePublishService extends BaseService
 
     /**
      * @param array<int>|null $lecturerIds Belirtilmişse sadece bu hocalara bildirim gönderilir
+     * @param array{type?: string, semester?: string, academic_year?: string} $scope Boşsa bütün programlar
      * @return int
      * @throws Exception
      */
-    public function notifyChanges(?array $lecturerIds = null): int
+    public function notifyChanges(?array $lecturerIds = null, array $scope = []): int
     {
         if ($lecturerIds !== null) {
             $lecturerIds = array_values(array_filter(array_map('intval', $lecturerIds)));
@@ -674,7 +682,7 @@ class SchedulePublishService extends BaseService
                 return 0;
             }
         }
-        $changes = $this->getNotifiableChanges($lecturerIds);
+        $changes = $this->getNotifiableChanges($lecturerIds, $scope);
         if (empty($changes)) {
             return 0;
         }

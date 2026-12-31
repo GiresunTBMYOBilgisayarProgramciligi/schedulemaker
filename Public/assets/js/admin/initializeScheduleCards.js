@@ -135,6 +135,14 @@ document.addEventListener("DOMContentLoaded", function () {
     if (btnNotifyChanges) {
         btnNotifyChanges.addEventListener('click', async function () {
             const originalBtnHtml = btnNotifyChanges.innerHTML;
+            // Yalnızca sayfada seçili program türünün ve dönemin değişiklikleri listelenir ve gönderilir
+            const typeSelect = document.getElementById('schedule_type');
+            const scope = {
+                schedule_type: typeSelect?.value || 'lesson',
+                semester: document.getElementById('semester')?.value || '',
+                academic_year: document.getElementById('academic_year')?.value || ''
+            };
+            const scopeName = `${typeSelect ? typeSelect.selectedOptions[0].text.trim() : 'Ders'} programında`;
             btnNotifyChanges.disabled = true;
             btnNotifyChanges.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Yükleniyor...';
 
@@ -143,8 +151,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 const response = await fetch('/ajax/getPendingScheduleChanges', {
                     method: 'POST',
                     headers: {
+                        'Content-Type': 'application/json',
                         'X-Requested-With': 'XMLHttpRequest'
-                    }
+                    },
+                    body: JSON.stringify(scope)
                 });
                 data = await response.json();
             } catch (err) {
@@ -173,7 +183,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     `<div class="text-center py-4">
                         <i class="bi bi-info-circle text-info" style="font-size: 2.5rem;"></i>
                         <h5 class="mt-3">Bildirilecek Değişiklik Bulunamadı</h5>
-                        <p class="text-muted mb-0">Yayınlanmış programlarda henüz bildirilmemiş herhangi bir değişiklik kaydı bulunmamaktadır.</p>
+                        <p class="text-muted mb-0">${escapeHtml(scopeName)} yayındayken yapılmış ve henüz bildirilmemiş bir değişiklik yok.</p>
                     </div>`,
                     false,
                     true,
@@ -232,7 +242,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     <div class="alert alert-info py-2 px-3 mb-3 d-flex align-items-center">
                         <i class="bi bi-info-circle-fill fs-5 me-2 flex-shrink-0"></i>
                         <div>
-                            Toplam <strong>${totalLecturers}</strong> öğretim elemanını ilgilendiren <strong>${totalChanges}</strong> adet değişiklik bulunmaktadır. Bildirim göndermek istediğiniz hocaları seçiniz.
+                            <strong>${escapeHtml(scopeName)}</strong> toplam <strong>${totalLecturers}</strong> öğretim elemanını ilgilendiren <strong>${totalChanges}</strong> adet değişiklik bulunmaktadır. Bildirim göndermek istediğiniz hocaları seçiniz.
                         </div>
                     </div>
                     <div class="d-flex justify-content-between align-items-center mb-2 px-2">
@@ -307,7 +317,7 @@ document.addEventListener("DOMContentLoaded", function () {
                             'Content-Type': 'application/json',
                             'X-Requested-With': 'XMLHttpRequest'
                         },
-                        body: JSON.stringify({ lecturer_ids: selectedIds })
+                        body: JSON.stringify({ ...scope, lecturer_ids: selectedIds })
                     });
                     const res = await response.json();
                     notifyModal.closeModal();

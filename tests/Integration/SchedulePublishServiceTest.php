@@ -352,6 +352,34 @@ class SchedulePublishServiceTest extends BaseTestCase
         $this->assertEmpty($pendingEmpty);
     }
 
+    /** Final ekranında ara sınavdan kalan değişiklikler listelenmemeli ve gönderilmemeli. */
+    public function testChangesAreLimitedToSelectedTypeAndTerm(): void
+    {
+        $_SESSION[$_ENV["SESSION_KEY"] ?? 'user_id'] = $this->insert('users', [
+            'name' => 'Admin', 'last_name' => 'User', 'mail' => 'admin_' . uniqid() . '@example.com', 'role' => 'admin'
+        ]);
+        $this->getDb()->exec('DELETE FROM schedule_changes_queue');
+        $lecturerId = $this->insert('users', [
+            'name' => 'Kapsam', 'last_name' => 'Hoca', 'mail' => 'kapsam_' . uniqid() . '@example.com', 'role' => 'lecturer'
+        ]);
+        foreach ([['midterm-exam', '2025 - 2026'], ['final-exam', '2025 - 2026'], ['final-exam', '2024 - 2025']] as [$type, $year]) {
+            $scheduleId = $this->insert('schedules', [
+                'type' => $type, 'owner_type' => 'user', 'owner_id' => $lecturerId, 'semester' => 'Güz', 'academic_year' => $year, 'is_published' => 1
+            ]);
+            $this->service->recordChange($scheduleId, 'move', "$type $year", $lecturerId);
+        }
+        $scope = ['schedule_type' => 'final-exam', 'semester' => 'Güz', 'academic_year' => '2025 - 2026'];
+        $controller = new \App\Controllers\ScheduleController();
+
+        $pending = $controller->getPendingScheduleChanges($scope);
+        $this->assertSame(1, $pending['total_changes']);
+        $this->assertSame('final-exam 2025 - 2026', $pending['lecturers'][0]['changes'][0]['detail']);
+
+        $this->assertSame('success', $controller->notifyScheduleChanges($scope + ['lecturer_ids' => [$lecturerId]])['status']);
+        $left = array_column($this->service->getPendingChangesGroupedByLecturer()[0]['changes'], 'detail');
+        $this->assertEqualsCanonicalizing(['midterm-exam 2025 - 2026', 'final-exam 2024 - 2025'], $left);
+    }
+
     public function testProgramScopePublishDoesNotPublishLecturerSchedules(): void
     {
         $adminId = $this->insert('users', [
