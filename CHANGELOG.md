@@ -14,6 +14,7 @@
 > **Veri düzeltmesi:** `php bin/fix_lesson_semesters.php` yarıyılı kaymış dersleri raporlar; ders çıkarsa yedek alıp `--apply` ile düzeltin.
 
 ### Added
+- `php bin/clear_midterm_changes.php`: ara sınavdan kalan, hocalara bildirilmemiş değişiklik kayıtlarını silen tek seferlik komut. `--apply` verilmezse yalnızca listeler.
 - `php bin/shift_makeup_exams.php`: Salı başlayan bütünleme döneminde yanlış güne düşen sınavları gerçek gününe kaydıran tek seferlik komut. `--apply` verilmezse yalnızca listeler.
 - `php bin/combine_makeup_exams.php`: finalde birleştirilmiş dersleri bütünlemede de birleştiren tek seferlik komut. `--apply` verilmezse yalnızca listeler.
 - Finalde birleştirilen dersler, seçili gelen "Bütünlemede de birleştir" kutusuyla bütünlemede de birleştirilir. Mevcut bağlar değişmez.
