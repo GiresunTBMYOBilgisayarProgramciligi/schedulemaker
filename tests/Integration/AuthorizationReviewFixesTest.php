@@ -572,6 +572,34 @@ class AuthorizationReviewFixesTest extends BaseTestCase
         $this->assertEquals([25, 2, $suggested], $row(), 'Etkin dönemde gönderilen değerler yazılmalı');
     }
 
+    /** Ders düzenleme sayfasında etkin dönem ve o dönemin hocası seçili gelir; eski dönemin ataması karışmaz. */
+    public function testEditLessonPageSelectsLecturerOfActiveTerm(): void
+    {
+        [$old, $current] = [$this->makeUser('lecturer'), $this->makeUser('lecturer')];
+        $semester = \App\Helpers\getSettingValue('semester');
+        $year = \App\Helpers\getSettingValue('academic_year');
+        $lesson = $this->makeLesson(null, $old, 'Bahar', '2024 - 2025');
+        $this->insert('lesson_assignments', [
+            'lesson_id' => $lesson, 'lecturer_id' => $current, 'semester' => $semester, 'academic_year' => $year,
+        ]);
+        $admin = (new \App\Repositories\UserRepository())->find($this->makeUser('admin'));
+        $this->actAs($admin->id);
+
+        $data = (new AdminPageController())->getEditLessonPageData($admin, new \App\Core\AssetManager(), $lesson);
+        $this->assertSame($current, $data['term_lecturers']["$year|$semester"]['id']);
+        $this->assertSame($old, $data['term_lecturers']['2024 - 2025|Bahar']['id']);
+
+        ob_start();
+        (static function () use ($data) {
+            extract($data);
+            include dirname(__DIR__, 2) . '/App/Views/admin/pages/lessons/editlesson.php';
+        })();
+        $html = ob_get_clean();
+        $this->assertMatchesRegularExpression('/<option value="' . $current . '"[^>]*selected/', $html);
+        $this->assertMatchesRegularExpression('/<option value="' . preg_quote($year, '/') . '" selected/', $html);
+        $this->assertMatchesRegularExpression('/<option value="' . $semester . '" selected/u', $html);
+    }
+
     /** Etkin dönem değişince MYO'nun bütün 2. sınıf dersleri o dönemin yarıyılına geçer; dört yıllık birimlerinki değişmez. */
     public function testChangingActiveTermMovesOnlyVocationalLessons(): void
     {

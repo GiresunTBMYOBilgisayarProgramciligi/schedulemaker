@@ -787,6 +787,31 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
+    // Ders düzenleme: hoca döneme göre atanır, dönem değişince o dönemin hocası seçilir (yoksa boş kalır)
+    const termYearSelect = document.getElementById("academic_year");
+    const termSemesterSelect = document.getElementById("semester");
+    if (lecturerSelect?.dataset.termLecturers && termYearSelect && termSemesterSelect) {
+        const termLecturers = JSON.parse(lecturerSelect.dataset.termLecturers);
+        const showTermLecturer = () => {
+            const lecturer = termLecturers[`${termYearSelect.value}|${termSemesterSelect.value}`];
+            if (lecturerSelect.tomselect) {
+                if (lecturer) {
+                    lecturerSelect.tomselect.addOption({value: lecturer.id, text: lecturer.name});
+                    lecturerSelect.tomselect.setValue(String(lecturer.id));
+                } else {
+                    lecturerSelect.tomselect.clear();
+                }
+                return;
+            }
+            if (lecturer && ![...lecturerSelect.options].some(option => option.value === String(lecturer.id))) {
+                lecturerSelect.add(new Option(lecturer.name, lecturer.id));
+            }
+            lecturerSelect.value = lecturer ? String(lecturer.id) : "";
+        };
+        termYearSelect.addEventListener("change", showTermLecturer);
+        termSemesterSelect.addEventListener("change", showTermLecturer);
+    }
+
     const btnLoadAllLecturers = document.getElementById("btn-load-all-lecturers");
     if (btnLoadAllLecturers && lecturerSelect) {
         btnLoadAllLecturers.addEventListener("click", function () {

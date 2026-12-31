@@ -725,13 +725,15 @@ class AdminPageController extends Controller
             "has_multiple_units"          => $lecturerData['has_multiple_units'],
         ];
 
-        // Mevcut hocanın listede her zaman görünmesini sağla
+        // Hoca döneme göre atanır: etkin dönemin hocası seçili gelir, dönem değişince sayfa o dönemin hocasını gösterir
         $view_data['lecturers'] = $lesson->lecturer ? [$lesson->lecturer] : [];
-        $currentLecturerIds = array_map(fn($l) => $l->id, $view_data['lecturers']);
-        if (!empty($lesson->lecturer_id) && !in_array($lesson->lecturer_id, $currentLecturerIds)) {
-            $currentLecturer = (new UserRepository())->find($lesson->lecturer_id);
-            if ($currentLecturer) {
-                $view_data['lecturers'][] = clone $currentLecturer;
+        $view_data['term_lecturers'] = [];
+        foreach ($lesson->assignments as $assignment) {
+            if ($assignment->lecturer) {
+                $view_data['term_lecturers'][$assignment->academic_year . '|' . $assignment->semester] = [
+                    'id'   => (int) $assignment->lecturer->id,
+                    'name' => $assignment->lecturer->getFullName(),
+                ];
             }
         }
         return $view_data;

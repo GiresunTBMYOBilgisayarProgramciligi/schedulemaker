@@ -7,6 +7,7 @@
  * @var Lesson $lesson
  * @var string $page_title
  * @var array $lecturers
+ * @var array<string, array{id: int, name: string}> $term_lecturers "yıl|dönem" => o dönemin hocası
  * @var bool|null $has_multiple_units
  * @var array $classroomTypes
  * @var Building[] $buildings
@@ -190,8 +191,8 @@ use function App\Helpers\getSettingValue;
                                                 <select class="form-select" id="academic_year" name="academic_year"
                                                     <?= Gate::allowsRole("department_head") ? "" : "disabled" ?>>
                                                     <?php 
-                                                     $currentAcademicYear = $lesson->assignments[0]->academic_year ?? getSettingValue('academic_year');
-                                                     $currentSemester = $lesson->assignments[0]->semester ?? getSettingValue('semester');
+                                                     $currentAcademicYear = getSettingValue('academic_year');
+                                                     $currentSemester = getSettingValue('semester');
                                                      ?>
                                                     <?php for ($year = 2023; $year <= date('Y'); $year++): ?>
                                                         <option value="<?= e($year . ' - ' . ($year + 1)) ?>" <?= $currentAcademicYear == $year . ' - ' . ($year + 1) ? 'selected' : '' ?>>
@@ -221,8 +222,9 @@ use function App\Helpers\getSettingValue;
                                                 <?php endif; ?>
                                             </div>
                                             <select class="form-select tom-select" id="lecturer_id" name="lecturer_id"
+                                                data-term-lecturers="<?= e(json_encode((object) ($term_lecturers ?? []), JSON_UNESCAPED_UNICODE)) ?>"
                                                 <?= Gate::allowsRole("department_head") ? "" : "disabled" ?>>
-                                                <?= renderLecturerSelectOptions($lecturers ?? [], $lesson->lecturer_id ?? null, $has_multiple_units ?? null, '') ?>
+                                                <?= renderLecturerSelectOptions($lecturers ?? [], $lesson->lecturer?->id, $has_multiple_units ?? null, '') ?>
                                             </select>
                                         </div>
                                     </div>

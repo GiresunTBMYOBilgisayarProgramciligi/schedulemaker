@@ -36,6 +36,7 @@
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
 
 ### Fixed
+- Ders düzenleme sayfasında dersin hocası boş geliyordu, dönem de derse ait ilk atamanın dönemiydi. Artık etkin dönem ve o dönemin hocası seçili gelir; dönem değiştirilince o dönemin hocası gösterilir.
 - "Değişiklikleri Bildir" penceresi yalnızca sayfada seçili program türünün (ders, ara sınav, final, bütünleme) ve dönemin değişikliklerini listeler ve gönderir; final ekranında ara sınavdan kalan değişiklikler görünmez.
 - Sınav dönemi Pazartesi dışında bir gün başlıyorsa gün adı ile tarih uyuşmuyordu ("19.01.2027 Pazartesi"); tablo, Excel, takvim dosyası, uyarılar ve asistan artık aynı tarihi gösterir. Dönemden önceki günler "Sınav yok" olarak kapalıdır.
 - Aynı programdaki derslerin birleşik sınavı düzenlenince program tablosunda üst ders yerine bağlanan dersin adı görünüyordu.
