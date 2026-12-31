@@ -4,7 +4,9 @@ namespace App\Helpers;
 
 use App\Core\Log;
 use App\DTOs\ScheduleItemDTO;
+use App\Enums\ExamType;
 use App\Models\Lesson;
+use App\Models\Schedule;
 use App\Models\User;
 use App\Services\Schedule\SchedulePublishService;
 
@@ -19,19 +21,17 @@ class ScheduleLogHelper
      * @param ScheduleItemDTO $dto Güncel öğe DTO'su
      * @param ScheduleItemDTO|null $oldDto Eski öğe DTO'su (taşıma işlemlerinde)
      * @param bool $isExam Sınav programı olup olmadığı
+     * @param Schedule|null $schedule Öğenin programı; sınavın türü (ara sınav/final/bütünleme) ve tarihi buradan yazılır
      * @return string
      */
     public static function getChangeDetail(
         string $actionText,
         ScheduleItemDTO $dto,
         ?ScheduleItemDTO $oldDto = null,
-        bool $isExam = false
+        bool $isExam = false,
+        ?Schedule $schedule = null
     ): string {
-        $examDate = $dto->detail['date'] ?? ($dto->detail['exam_date'] ?? null);
-        $dayName = self::DAYS[$dto->dayIndex] ?? '';
-        if (!empty($examDate)) {
-            $dayName = $examDate . ' ' . $dayName;
-        }
+        $dayName = self::dayLabel($dto, $schedule);
         $timeStr = $dto->startTime . ' - ' . $dto->endTime;
 
         $lessonNames = self::extractLessonNames($dto);
@@ -42,14 +42,12 @@ class ScheduleLogHelper
             ? ' (' . ($isExam ? 'Gözetmen: ' : 'Hoca: ') . implode(', ', $lecturerNames) . ')'
             : '';
 
-        $typeSuffix = $isExam ? ' sınavı' : ' dersi';
+        $typeSuffix = $isExam
+            ? ' ' . (ExamType::tryFrom((string) $schedule?->type)?->label() ?? 'sınavı')
+            : ' dersi';
 
         if ($oldDto) {
-            $oldExamDate = $oldDto->detail['date'] ?? ($oldDto->detail['exam_date'] ?? null);
-            $oldDayName = self::DAYS[$oldDto->dayIndex] ?? '';
-            if (!empty($oldExamDate)) {
-                $oldDayName = $oldExamDate . ' ' . $oldDayName;
-            }
+            $oldDayName = self::dayLabel($oldDto, $schedule);
             $oldTimeStr = $oldDto->startTime . ' - ' . $oldDto->endTime;
 
             return sprintf(
@@ -66,7 +64,7 @@ class ScheduleLogHelper
         }
 
         return sprintf(
-            '"%s"%s%s %s %s saatine %s.',
+            $actionText === 'silindi' ? '"%s"%s%s %s %s saatinden %s.' : '"%s"%s%s %s %s saatine %s.',
             $lessonTitle,
             $typeSuffix,
             $lecturerInfo,
@@ -74,6 +72,24 @@ class ScheduleLogHelper
             $timeStr,
             $actionText
         );
+    }
+
+    /**
+     * Öğenin gün adı; sınavda tarihiyle birlikte ("19.01.2027 Salı"). Final iki hafta sürdüğü için gün adı tek başına yetmez.
+     * Sınav tarihleri yalnızca etkin dönem için tanımlı olduğundan diğer dönemlerde (ve tarih ayarlanmamışsa) hafta yazılır.
+     */
+    private static function dayLabel(ScheduleItemDTO $dto, ?Schedule $schedule): string
+    {
+        $dayName = self::DAYS[$dto->dayIndex] ?? '';
+        $examType = ExamType::tryFrom((string) $schedule?->type);
+        if (!$examType) {
+            return $dayName;
+        }
+        $date = $schedule->semester === getSettingValue('semester') && $schedule->academic_year === getSettingValue('academic_year')
+            ? $examType->dateOf($dto->weekIndex, $dto->dayIndex)?->format('d.m.Y')
+            : null;
+
+        return ($date ?? ($dto->weekIndex + 1) . '. hafta') . ' ' . $dayName;
     }
 
     /**
@@ -127,7 +143,8 @@ class ScheduleLogHelper
         ?ScheduleItemDTO $oldDto = null,
         bool $isExam = false
     ): void {
-        $detail = self::getChangeDetail($actionText, $dto, $oldDto, $isExam);
+        $schedule = $isExam ? (new Schedule())->find($dto->scheduleId) : null;
+        $detail = self::getChangeDetail($actionText, $dto, $oldDto, $isExam, $schedule);
         $lecturerIds = self::extractLecturerIds($dto);
 
         // 1. INFO Seviyesinde Monolog kaydı (schedule kanalı)
@@ -135,6 +152,7 @@ class ScheduleLogHelper
             'schedule_id' => $dto->scheduleId,
             'action_type' => $actionType,
             'is_exam' => $isExam,
+            'exam_type' => $schedule?->type,
             'lecturer_ids' => $lecturerIds,
         ]));
 
@@ -174,7 +192,8 @@ class ScheduleLogHelper
         $names = [];
 
         foreach ($lessonIds as $lessonId) {
-            $lesson = (new Lesson())->find($lessonId);
+            // Aynı adlı dersler birçok programda olduğundan program adı da yazılır
+            $lesson = (new Lesson())->where(['id' => $lessonId])->with(['program'])->first();
             if ($lesson) {
                 $names[] = $lesson->getFullName(true, true, true, true);
             }

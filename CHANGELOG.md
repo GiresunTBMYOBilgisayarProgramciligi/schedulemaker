@@ -27,6 +27,7 @@
 - **Program notu bildirimi:** Ders veya sınav programı notu eklendiğinde ya da metni değiştiğinde, notu görebilen herkese bildirilir; notu yazana gönderilmez.
 
 ### Changed
+- Sınav değişikliği günlükleri ve hocalara giden değişiklik bildirimleri sınavın türünü (ara sınav, final, bütünleme) ve tarihini yazar; sınav birleştirme ve bağ kaldırma günlüklerinde tür ve ders adları da yer alır.
 - Mobilde sınav programının hafta seçicisi, gün seçicinin hemen üstünde gösterilir; geniş ekranda yeri değişmedi.
 - E-postası kayıtlı olmayan hocalar da yayınlama ve değişiklik bildirimlerini site içinden alır.
 

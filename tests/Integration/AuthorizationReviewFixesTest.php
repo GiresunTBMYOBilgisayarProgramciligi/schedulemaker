@@ -453,7 +453,7 @@ class AuthorizationReviewFixesTest extends BaseTestCase
         $logger = \App\Core\Log::channel('schedule');
         $logger->pushHandler($handler);
         try {
-            foreach (['final-exam' => 'sınavı', 'lesson' => 'dersi'] as $type => $word) {
+            foreach (['final-exam' => 'Final Sınavı', 'lesson' => 'dersi'] as $type => $word) {
                 $handler->clear();
                 $lesson = $this->makeLesson();
                 $schedule = $this->makeSchedule('program', $this->own['prog'], $type);

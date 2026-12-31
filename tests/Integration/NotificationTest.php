@@ -43,6 +43,8 @@ class NotificationTest extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Yerel veritabanı canlı yedekten kurulmuşsa gerçek abonelikler gönderim sayılarını bozmasın (test sonunda geri alınır)
+        $this->getDb()->exec('DELETE FROM push_subscriptions');
         // Yerelde cron da aynı kuyruğu işler; test boyunca beklesin
         $this->assertSame(1, (int)$this->getDb()->query("SELECT GET_LOCK('schedulemaker_push_queue', 20)")->fetchColumn());
         // Yerel kuyrukta bekleyen gerçek kayıtlar testi etkilemesin (test sonunda geri alınır)

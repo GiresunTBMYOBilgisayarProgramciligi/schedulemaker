@@ -861,7 +861,12 @@ class LessonService extends BaseService
             $this->syncExamFromRoot($parentLesson, array_merge([(int) $childLesson->id], $movedIds), $dto->examType, $dto->semester, $dto->academicYear);
             array_push($warnings, ...$this->combinedExamWarnings($parentLesson, $childLesson, $removedSlots, $dto));
 
-            $this->logger->info('Sınav birleştirme tamamlandı', $this->logContext([
+            $this->logger->info(sprintf(
+                '%s birleştirildi: "%s" dersi "%s" dersine bağlandı.',
+                $dto->examType->label(),
+                $childLesson->getFullName(addCode: true, addProgram: true),
+                $parentLesson->getFullName(addCode: true, addProgram: true)
+            ), $this->logContext([
                 'parent_id'     => $parentLesson->id,
                 'parent_name'   => $parentLesson->getFullName(addCode: true, addProgram: true),
                 'child_id'      => $childLesson->id,
@@ -946,8 +951,16 @@ class LessonService extends BaseService
             (new LessonCombinationRepository())->deleteExamLink($lesson->id, $examType, $dto->semester, $dto->academicYear);
         });
 
-        $this->logger->info('Sınav birleştirme bağlantısı kaldırıldı', $this->logContext([
+        $parentLesson = (new Lesson())->where(['id' => $link->parent_lesson_id])->with(['program'])->first();
+        $childLesson = (new Lesson())->where(['id' => $lesson->id])->with(['program'])->first();
+        $this->logger->info(sprintf(
+            '%s bağı kaldırıldı: "%s" dersi "%s" dersinden ayrıldı.',
+            $examType->label(),
+            $childLesson?->getFullName(addCode: true, addProgram: true),
+            $parentLesson?->getFullName(addCode: true, addProgram: true)
+        ), $this->logContext([
             'lesson_id' => $lessonId,
+            'parent_id' => $link->parent_lesson_id,
             'exam_type' => $examType->value,
         ]));
     }
